@@ -122,14 +122,14 @@ export interface CommandBodyMap {
   MoveSeries: MoveSeriesCommandBody;
   ManualImport: ManualImportCommandBody;
   DownloadedEpisodesScan: SeriesCommandBody | BaseCommandBody;
-  RssSync: BaseCommandBody;
+  MangaRssSync: BaseCommandBody;
   ApplicationUpdate: BaseCommandBody;
   Backup: BaseCommandBody;
   ClearBlocklist: BaseCommandBody;
   ClearLog: BaseCommandBody;
   DeleteLogFiles: BaseCommandBody;
   DeleteUpdateLogFiles: BaseCommandBody;
-  RefreshMonitoredDownloads: BaseCommandBody;
+  RefreshMonitoredMangaDownloads: BaseCommandBody;
   ResetApiKey: BaseCommandBody;
   ResetQualityDefinitions: BaseCommandBody;
 }
