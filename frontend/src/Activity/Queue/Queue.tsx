@@ -108,7 +108,7 @@ function QueueContent({ mediaType = 'manga' }: QueueProps) {
   const customFilters = useCustomFiltersList('queue');
 
   const isRefreshMonitoredDownloadsExecuting = useCommandExecuting(
-    CommandNames.RefreshMonitoredDownloads
+    CommandNames.RefreshMonitoredMangaDownloads
   );
 
   const shouldBlockRefresh = useRef(false);
@@ -154,7 +154,7 @@ function QueueContent({ mediaType = 'manga' }: QueueProps) {
 
   const handleRefreshPress = useCallback(() => {
     executeCommand({
-      name: CommandNames.RefreshMonitoredDownloads,
+      name: CommandNames.RefreshMonitoredMangaDownloads,
     });
   }, [executeCommand]);
 
