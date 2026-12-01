@@ -87,7 +87,7 @@ function MangaIndex() {
   const customFilters = useCustomFiltersList('manga');
 
   const executeCommand = useExecuteCommand();
-  const isRssSyncExecuting = useCommandExecuting(CommandNames.RssSync);
+  const isRssSyncExecuting = useCommandExecuting(CommandNames.MangaRssSync);
   const isSmallScreen = useAppDimension('isSmallScreen');
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [isOptionsModalOpen, setIsOptionsModalOpen] = useState(false);
@@ -98,7 +98,7 @@ function MangaIndex() {
 
   const onRssSyncPress = useCallback(() => {
     executeCommand({
-      name: CommandNames.RssSync,
+      name: CommandNames.MangaRssSync,
     });
   }, [executeCommand]);
 
