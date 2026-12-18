@@ -1806,7 +1806,8 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 | Record merged, surviving id not in the library | Repoint `MangaBakaId` to the surviving id and refresh from it |
 | Record merged, surviving id held by another library manga | Keep the manga and its files; set `Manga.MergedIntoMangaBakaId`; `MergedMangaCheck` raises a Health warning naming both manga |
 | Record `state: "deleted"` | Treated as not found (existing relink-or-`deleted` path) |
-| Lookup by a merged id (Add flow) | Returns the surviving record |
+| Lookup or add by a merged id | Resolves to the surviving record; an add is rejected as a duplicate when that record is already in the library |
+| Merge chain longer than 5 hops | Refresh fails for that manga (indeterminate); no title relink |
 
 **Not done:** the duplicate is not merged or removed automatically, and the flag is not exposed on `MangaResource`.
 

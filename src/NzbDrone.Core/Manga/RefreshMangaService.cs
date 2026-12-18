@@ -489,7 +489,11 @@ namespace NzbDrone.Core.Manga
                 }
             }
 
-            throw lastMerge;
+            // Budget spent. Deliberately NOT a MangaNotFoundException: the caller's not-found path
+            // would title-relink and start a fresh traversal, defeating the cap. The generic
+            // catch logs, rescans and reports the refresh as indeterminate instead.
+            throw new InvalidOperationException(
+                $"MangaBaka merge chain for manga {existing.Title} exceeded {MaxMergeHops} hops (last: {lastMerge.SourceId} -> {lastMerge.MergedIntoId})");
         }
 
         // gap-12 (refresh-also-scan-disk): mirrors Tv/RefreshSeriesService.RescanSeries

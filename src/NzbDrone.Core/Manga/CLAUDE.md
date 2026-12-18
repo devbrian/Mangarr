@@ -77,6 +77,10 @@ MangaBaka merges duplicate records. The merged id keeps answering with HTTP 200 
 
 `TryRelinkPrimaryId` also skips any search hit whose MangaBaka id another library manga holds, for the same uniqueness reason.
 
+A chain longer than `MaxMergeHops` ends the refresh with a plain exception (logged, disk rescanned, command result indeterminate). It is deliberately not a `MangaNotFoundException`, so it never reaches the title relink.
+
+`AddMangaService.GetPrimaryInfoFollowingMerges` applies the same rule at add time: an add submitted with a merged MangaBaka id lands on the surviving record, and is rejected as a duplicate when that record is already in the library.
+
 ## Title-slug + folder uniqueness at add time
 
 Different manga routinely share a title, so neither `Title.ToUrlSlug()` nor a title-only folder is unique. `AddMangaService.PrepareForAdd` therefore works against an `AddReservations` set (every slug + path in the library, plus the items already accepted in the current bulk batch):

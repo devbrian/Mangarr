@@ -577,6 +577,8 @@ namespace NzbDrone.Core.Test.MangaTests
 
             stub.GetMangaInfoCalls.Should().Contain(existing.MangaBakaId.Value.ToString());
             stub.GetMangaInfoCalls.Should().HaveCount(6);
+            stub.SearchCalls.Should().BeEmpty("an exhausted chain must not fall into the title relink");
+            existing.Status.Should().NotBe(MangaStatusType.Deleted);
             ExceptionVerification.ExpectedWarns(1);
         }
 
