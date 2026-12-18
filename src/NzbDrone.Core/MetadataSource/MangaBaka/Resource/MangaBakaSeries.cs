@@ -73,6 +73,11 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka.Resource
         [JsonProperty("state")]
         public string State { get; set; }
 
+        // Set when state is "merged": the id of the record this one was merged into. The merged
+        // id keeps answering with HTTP 200, so this field (not a 404) is the only merge signal.
+        [JsonProperty("merged_with")]
+        public int? MergedWith { get; set; }
+
         // 0–100 popularity/quality score (card display + sort). PITFALL 2 analog: the live wire
         // value is a FRACTIONAL number (e.g. 86.2083333333333 in series_by_id_3397.json), NOT an
         // integer — typing this `int?` makes Newtonsoft throw a JsonReaderException that fails the

@@ -515,6 +515,138 @@ namespace NzbDrone.Core.Test.MangaTests
             ExceptionVerification.ExpectedWarns(1);
         }
 
+        private StubMangaBakaProvider GivenMangaBakaPrimary(Manga.Manga existing, Manga.Manga searchHit, Manga.Manga refreshed)
+        {
+            var bakaPrimary = new MetadataSourceDefinition { Id = 4, Name = "MangaBaka", IsPrimary = true };
+            Mocker.GetMock<IMetadataSourceFactory>().Setup(f => f.GetPrimary()).Returns(bakaPrimary);
+            Mocker.GetMock<IMangaService>().Setup(m => m.GetManga(existing.Id)).Returns(existing);
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.UpdateManga(It.IsAny<Manga.Manga>(), It.IsAny<bool>()))
+                  .Returns<Manga.Manga, bool>((m, _) => m);
+
+            var stub = new StubMangaBakaProvider(searchHit, refreshed);
+            Mocker.GetMock<IMetadataSourceFactory>()
+                  .Setup(f => f.GetInstance(It.IsAny<MetadataSourceDefinition>()))
+                  .Returns(stub);
+
+            return stub;
+        }
+
+        [Test]
+        public void Execute_repoints_manga_when_source_merged_its_id_into_a_free_one()
+        {
+            // MangaBaka keeps answering for a merged id (no 404), reporting merged_with.
+            var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 591177, Path = TestMangaPath };
+            var refreshed = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 927, Status = MangaStatusType.Ongoing };
+            var stub = GivenMangaBakaPrimary(existing, null, refreshed);
+            stub.MergedIds = new Dictionary<string, string> { { "591177", "927" } };
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MangaBakaId.Should().Be(927);
+            existing.MergedIntoMangaBakaId.Should().BeNull();
+            existing.Status.Should().Be(MangaStatusType.Ongoing);
+            stub.GetMangaInfoCalls.Should().ContainInOrder("591177", "927");
+            stub.SearchCalls.Should().BeEmpty("a merge names its target, so no title search is needed");
+            ExceptionVerification.ExpectedWarns(0);
+        }
+
+        [Test]
+        public void Execute_follows_a_chain_of_merges()
+        {
+            var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 100, Path = TestMangaPath };
+            var stub = GivenMangaBakaPrimary(existing, null, new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 300 });
+            stub.MergedIds = new Dictionary<string, string> { { "100", "200" }, { "200", "300" } };
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MangaBakaId.Should().Be(300);
+            stub.GetMangaInfoCalls.Should().ContainInOrder("100", "200", "300");
+        }
+
+        [Test]
+        public void Execute_flags_manga_as_duplicate_when_merge_target_is_already_in_library()
+        {
+            var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 591177, Status = MangaStatusType.Ongoing, Path = TestMangaPath };
+            var owner = new Manga.Manga { Id = 2, Title = "Daetteum", MangaBakaId = 927 };
+            var stub = GivenMangaBakaPrimary(existing, null, new Manga.Manga { Id = 1 });
+            stub.MergedIds = new Dictionary<string, string> { { "591177", "927" } };
+            Mocker.GetMock<IMangaService>().Setup(m => m.FindByMangaBakaId(927)).Returns(owner);
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MangaBakaId.Should().Be(591177, "the surviving id belongs to another manga and ids are unique");
+            existing.MergedIntoMangaBakaId.Should().Be(927);
+            existing.Status.Should().Be(MangaStatusType.Ongoing, "a duplicate is flagged, not marked removed");
+            stub.GetMangaInfoCalls.Should().Equal("591177");
+            Mocker.GetMock<IMangaService>().Verify(m => m.UpdateManga(existing, false), Times.Once());
+            Mocker.GetMock<IMangaDiskScanService>().Verify(d => d.Scan(existing), Times.Once());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void Execute_does_not_rewrite_an_already_flagged_duplicate()
+        {
+            var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 591177, MergedIntoMangaBakaId = 927, Path = TestMangaPath };
+            var stub = GivenMangaBakaPrimary(existing, null, new Manga.Manga { Id = 1 });
+            stub.MergedIds = new Dictionary<string, string> { { "591177", "927" } };
+            Mocker.GetMock<IMangaService>().Setup(m => m.FindByMangaBakaId(927)).Returns(new Manga.Manga { Id = 2, MangaBakaId = 927 });
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MergedIntoMangaBakaId.Should().Be(927);
+            Mocker.GetMock<IMangaService>().Verify(m => m.UpdateManga(It.IsAny<Manga.Manga>(), It.IsAny<bool>()), Times.Never());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void Execute_clears_duplicate_flag_and_repoints_once_the_other_manga_is_gone()
+        {
+            var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 591177, MergedIntoMangaBakaId = 927, Path = TestMangaPath };
+            var stub = GivenMangaBakaPrimary(existing, null, new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 927 });
+            stub.MergedIds = new Dictionary<string, string> { { "591177", "927" } };
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MangaBakaId.Should().Be(927);
+            existing.MergedIntoMangaBakaId.Should().BeNull();
+        }
+
+        [Test]
+        public void Execute_never_relinks_onto_an_id_another_manga_holds()
+        {
+            // The stored id 404s and the title search finds a confident match, but that id is
+            // already another library manga's. Repointing would violate the unique id.
+            var existing = new Manga.Manga
+            {
+                Id = 1,
+                Title = "My Succubus Girlfriend",
+                MangaBakaId = 6127,
+                PublicationYear = 2021,
+                PrimaryAuthor = "Some Author",
+                TotalChapterCount = 20,
+                Path = TestMangaPath,
+            };
+            var hit = new Manga.Manga
+            {
+                Title = "My Succubus Girlfriend",
+                MangaBakaId = 531893,
+                PublicationYear = 2021,
+                PrimaryAuthor = "Some Author",
+                TotalChapterCount = 20,
+            };
+            var stub = GivenMangaBakaPrimary(existing, hit, new Manga.Manga { Id = 1 });
+            stub.NotFoundIds = new HashSet<string> { "6127" };
+            Mocker.GetMock<IMangaService>().Setup(m => m.FindByMangaBakaId(531893)).Returns(new Manga.Manga { Id = 2, MangaBakaId = 531893 });
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MangaBakaId.Should().Be(6127);
+            existing.Status.Should().Be(MangaStatusType.Deleted);
+            stub.GetMangaInfoCalls.Should().NotContain("531893");
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
         [Test]
         public void Execute_continues_and_reports_indeterminate_when_relink_retry_fails_non_404()
         {
@@ -1114,6 +1246,12 @@ namespace NzbDrone.Core.Test.MangaTests
                     throw new MangaNotFoundException(sourceId);
                 }
 
+                // Source-side merge: the old id still answers but points at a surviving id.
+                if (MergedIds != null && MergedIds.TryGetValue(sourceId, out var mergedInto))
+                {
+                    throw new MangaMergedException(sourceId, mergedInto);
+                }
+
                 // Non-404 transient failure (HTTP 503, JSON deser error, …) on a given id —
                 // used to exercise the relink-retry's WR-07 batch-tolerance catch.
                 if (ThrowGenericIds != null && ThrowGenericIds.Contains(sourceId))
@@ -1128,6 +1266,9 @@ namespace NzbDrone.Core.Test.MangaTests
 
             // Source ids for which GetMangaInfo simulates an upstream 404 (null = none).
             public HashSet<string> NotFoundIds { get; set; }
+
+            // Source id -> the id it was merged into (null = none).
+            public Dictionary<string, string> MergedIds { get; set; }
 
             // Source ids for which GetMangaInfo throws a NON-404 exception (null = none).
             public HashSet<string> ThrowGenericIds { get; set; }

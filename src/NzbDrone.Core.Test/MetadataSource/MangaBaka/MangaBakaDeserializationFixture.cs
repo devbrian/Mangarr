@@ -73,12 +73,13 @@ namespace NzbDrone.Core.Test.MetadataSource.MangaBaka
         [Test]
         public void series_record_round_trips_state_and_rating()
         {
-            const string json = @"{ ""id"": 42, ""title"": ""Test Manga"", ""state"": ""merged"", ""rating"": 78 }";
+            const string json = @"{ ""id"": 42, ""title"": ""Test Manga"", ""state"": ""merged"", ""merged_with"": 927, ""rating"": 78 }";
 
             var series = Common.Serializer.Json.Deserialize<MangaBakaSeries>(json);
 
             series.Should().NotBeNull();
             series.State.Should().Be("merged");
+            series.MergedWith.Should().Be(927);
             series.Rating.Should().Be(78);
         }
 

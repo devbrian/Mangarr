@@ -1795,6 +1795,21 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 
 **Not done:** no UNIQUE index on `TitleSlug`; manga that already share a folder are left as they are.
 
+## Following metadata-source merges on refresh (2026-12-18)
+
+**Scope:** `MetadataSource/MangaMergedException.cs`, `MetadataSource/MangaBaka/`, `Manga/RefreshMangaService.cs`, `Manga/Manga.cs` (`MergedIntoMangaBakaId`, Migration 019), `HealthCheck/Checks/MergedMangaCheck.cs`.
+
+**Why the manga domain forces this:** Sonarr only handles a series that disappears from TVDB (`SeriesNotFoundException` → `Status = Deleted` → `RemovedSeriesCheck`). MangaBaka routinely merges duplicate records and keeps serving the merged id with HTTP 200 and a normal body, marked `state: "merged"` / `merged_with`. A refresh therefore never saw a failure, kept refreshing against a dead record, and a library could hold two manga for one series indefinitely.
+
+| Case | Behaviour |
+|------|-----------|
+| Record merged, surviving id not in the library | Repoint `MangaBakaId` to the surviving id and refresh from it |
+| Record merged, surviving id held by another library manga | Keep the manga and its files; set `Manga.MergedIntoMangaBakaId`; `MergedMangaCheck` raises a Health warning naming both manga |
+| Record `state: "deleted"` | Treated as not found (existing relink-or-`deleted` path) |
+| Lookup by a merged id (Add flow) | Returns the surviving record |
+
+**Not done:** the duplicate is not merged or removed automatically, and the flag is not exposed on `MangaResource`.
+
 ## Release → manga matching by series IDs (2026-12-17)
 
 **Scope:** `Parser/Model/ReleaseSeriesIds.cs`, `Parser/Manga/MangaParsingService.cs`, `DecisionEngine/Manga/MangaDownloadDecisionMaker.cs`, `Manga/MangaRepository.cs`, `Manga/ChapterSynthesisService.cs`, `Indexers/Gateway/`.

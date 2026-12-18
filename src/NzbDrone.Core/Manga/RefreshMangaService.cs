@@ -29,6 +29,9 @@ namespace NzbDrone.Core.Manga
     /// </summary>
     public class RefreshMangaService : IExecute<RefreshMangaCommand>
     {
+        // A merge chain longer than this is treated as "not found" rather than followed forever.
+        private const int MaxMergeHops = 5;
+
         private readonly IMetadataSourceFactory _metaFactory;
         private readonly IMangaService _mangaService;
         private readonly IChapterService _chapterService;
@@ -333,6 +336,17 @@ namespace NzbDrone.Core.Manga
                         continue;
                     }
 
+                    // Never relink onto an id another library manga already holds: the id is
+                    // unique per manga, so persisting it would fail the whole refresh.
+                    if (FindOtherOwnerOfPrimaryId(existing, primary, GetPrimarySourceId(hit, primary)) != null)
+                    {
+                        _logger.Debug("Auto-relink for manga {0} skipped {1} id {2}: another library manga already holds it",
+                            existing.Title,
+                            primaryDef.Name,
+                            GetPrimarySourceId(hit, primary));
+                        continue;
+                    }
+
                     var score = _resolver.Score(candidate, ToCandidate(hit));
                     if (!score.Passed)
                     {
@@ -389,6 +403,86 @@ namespace NzbDrone.Core.Manga
                 bestKey.IdRichness);
 
             return resolvedId;
+        }
+
+        // The library manga OTHER than `existing` that holds `primaryId` for the active primary,
+        // or null. Only MangaBaka ids are checked: it is the one source whose id is enforced
+        // unique (IX_Manga_MangaBakaId) and the one that merges records.
+        private Manga FindOtherOwnerOfPrimaryId(Manga existing, IProvideMangaInfo primary, string primaryId)
+        {
+            if (primary is not MangaBakaMetadataSource || !int.TryParse(primaryId, out var mangaBakaId))
+            {
+                return null;
+            }
+
+            var owner = _mangaService.FindByMangaBakaId(mangaBakaId);
+
+            return owner == null || owner.Id == existing.Id ? null : owner;
+        }
+
+        // RefreshMangaInfo, following source-side merges. MangaBaka keeps answering for a merged
+        // id (HTTP 200, state "merged", merged_with = the surviving id), so there is no 404 to
+        // react to; the source raises MangaMergedException instead.
+        //   * Surviving id free in the library  -> repoint this manga at it and refresh from it.
+        //   * Surviving id held by another manga -> this manga is a duplicate. It cannot be
+        //     repointed (unique id) and is never auto-deleted (it may have files): it is flagged
+        //     via MergedIntoMangaBakaId for MergedMangaCheck and left otherwise untouched.
+        // The flag is cleared again as soon as a refresh stops reporting the collision.
+        private void RefreshFollowingMerges(Manga existing, string sourceId, IProvideMangaInfo primary, MetadataSourceDefinition primaryDef, RefreshMangaCommand message)
+        {
+            var previousFlag = existing.MergedIntoMangaBakaId;
+            MangaMergedException lastMerge = null;
+
+            for (var hop = 0; hop <= MaxMergeHops; hop++)
+            {
+                try
+                {
+                    existing.MergedIntoMangaBakaId = null;
+                    RefreshMangaInfo(existing, sourceId, primary, message);
+
+                    return;
+                }
+                catch (MangaMergedException e) when (primary is MangaBakaMetadataSource && int.TryParse(e.MergedIntoId, out _))
+                {
+                    lastMerge = e;
+                    var targetId = int.Parse(e.MergedIntoId);
+                    var owner = FindOtherOwnerOfPrimaryId(existing, primary, e.MergedIntoId);
+
+                    if (owner != null)
+                    {
+                        _logger.Warn("Manga {0} ({1} id {2}) was merged at the source into id {3}, which is already in the library as {4}; leaving it in place as a duplicate",
+                            existing.Title,
+                            primaryDef.Name,
+                            sourceId,
+                            targetId,
+                            owner.Title);
+
+                        existing.MergedIntoMangaBakaId = targetId;
+
+                        if (previousFlag != targetId)
+                        {
+                            _mangaService.UpdateManga(existing, publishUpdatedEvent: false);
+                        }
+
+                        RescanManga(existing, message.IsNewManga, message.Trigger);
+
+                        return;
+                    }
+
+                    _logger.Info("Manga {0} ({1} id {2}) was merged at the source into id {3}; repointing",
+                        existing.Title,
+                        primaryDef.Name,
+                        sourceId,
+                        targetId);
+
+                    existing.MangaBakaId = targetId;
+                    existing.MergedIntoMangaBakaId = null;
+                    _mangaService.UpdateManga(existing, publishUpdatedEvent: false);
+                    sourceId = e.MergedIntoId;
+                }
+            }
+
+            throw lastMerge;
         }
 
         // gap-12 (refresh-also-scan-disk): mirrors Tv/RefreshSeriesService.RescanSeries
@@ -701,7 +795,7 @@ namespace NzbDrone.Core.Manga
 
                 try
                 {
-                    RefreshMangaInfo(existing, sourceId, primary, message);
+                    RefreshFollowingMerges(existing, sourceId, primary, primaryDef, message);
                 }
                 catch (MangaNotFoundException) when (!message.IsNewManga)
                 {
@@ -724,7 +818,7 @@ namespace NzbDrone.Core.Manga
                                 sourceId,
                                 primaryDef.Name,
                                 relinkedId);
-                            RefreshMangaInfo(existing, relinkedId, primary, message);
+                            RefreshFollowingMerges(existing, relinkedId, primary, primaryDef, message);
 
                             // Healed onto the live id — skip the removed-at-source flip below.
                             continue;

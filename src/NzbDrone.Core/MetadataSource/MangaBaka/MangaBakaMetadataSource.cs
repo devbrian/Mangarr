@@ -106,6 +106,20 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
             var record = Api.GetById(id)
                 ?? throw new MangaNotFoundException(sourceId);
 
+            // A merged or soft-deleted record still answers with HTTP 200 and a normal-looking
+            // body, so the lifecycle state is the only signal that the id is dead.
+            if (string.Equals(record.State, "merged", StringComparison.OrdinalIgnoreCase) &&
+                record.MergedWith.HasValue &&
+                record.MergedWith.Value != id)
+            {
+                throw new MangaMergedException(sourceId, record.MergedWith.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (string.Equals(record.State, "deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new MangaNotFoundException(sourceId, $"MangaBaka record {sourceId} was deleted");
+            }
+
             var manga = MapManga(record);
 
             // No per-chapter feed exists (D-02) — synthesize a whole-number 1..total_chapters
@@ -151,7 +165,15 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
         {
             try
             {
-                return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(mangaBakaId).Item1 };
+                try
+                {
+                    return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(mangaBakaId).Item1 };
+                }
+                catch (MangaMergedException e)
+                {
+                    // Looking up a merged id returns the record it was merged into (one hop).
+                    return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(e.MergedIntoId).Item1 };
+                }
             }
             catch (MangaNotFoundException)
             {

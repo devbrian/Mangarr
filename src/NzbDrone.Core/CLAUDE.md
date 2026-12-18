@@ -47,7 +47,7 @@ Listed by **migration status** post-Phase-17.3 (Sonarr → Mangarr conversion).
 
 | Directory | Purpose |
 |-----------|---------|
-| `Datastore/` | DB connection, BasicRepository, **manga baseline `001` + sequential migrations through `018` (`018_v1_3_dedupe_manga_title_slugs` is the head — repairs duplicate/empty `Manga.TitleSlug`; `017_v1_3_add_importlist_exclusion_mangabaka_id` adds `ImportListExclusions.MangaBakaId`; `016_v1_3_add_max_chapter_number` adds `Manga.MaxChapterNumber`; `015_v1_3_add_user_alternative_titles` adds `UserAlternativeTitles`; `014_v1_3_unique_mangabaka_id` adds the `IX_Manga_MangaBakaId` UNIQUE index)**. See [Datastore/CLAUDE.md](./Datastore/CLAUDE.md) |
+| `Datastore/` | DB connection, BasicRepository, **manga baseline `001` + sequential migrations through `019` (`019_v1_3_add_manga_merged_into_mangabaka_id` is the head — adds the nullable `Manga.MergedIntoMangaBakaId`; `018_v1_3_dedupe_manga_title_slugs` repairs duplicate/empty `Manga.TitleSlug`; `017_v1_3_add_importlist_exclusion_mangabaka_id` adds `ImportListExclusions.MangaBakaId`; `016_v1_3_add_max_chapter_number` adds `Manga.MaxChapterNumber`; `015_v1_3_add_user_alternative_titles` adds `UserAlternativeTitles`; `014_v1_3_unique_mangabaka_id` adds the `IX_Manga_MangaBakaId` UNIQUE index)**. See [Datastore/CLAUDE.md](./Datastore/CLAUDE.md) |
 | `Messaging/` | EventAggregator, Commands, Events. See [Messaging/CLAUDE.md](./Messaging/CLAUDE.md) |
 | `Notifications/` | Komga + Kavita are the only LIVE providers; the 25+ Sonarr notifiers (Discord/Slack/Email/Telegram/etc.) are reference-preserved heritage, not wired. See [Notifications/CLAUDE.md](./Notifications/CLAUDE.md) |
 | `Authentication/` | User accounts |
@@ -209,7 +209,7 @@ See [MediaFiles/CLAUDE.md](./MediaFiles/CLAUDE.md).
 | `BasicRepository.cs` | Generic Dapper repo. Methods: `All`, `Get`, `Find`, `Insert`, `InsertMany`, `Update`, `UpdateMany`, `Upsert`, `Delete`, `DeleteMany`, `SetFields`, `Purge`, `GetPaged`, `Single`, `SingleOrDefault`, `HasItems`, `Count` |
 | `IBasicRepository.cs` | Repo interface |
 | `Database.cs`, `DbFactory.cs`, `ConnectionStringFactory.cs` | DB setup |
-| `Migration/` | Manga baseline `001_mangarr_baseline.cs` + sequential migrations through `018_v1_3_dedupe_manga_title_slugs.cs` (the head — repairs duplicate/empty `Manga.TitleSlug`; `017_v1_3_add_importlist_exclusion_mangabaka_id.cs` adds `ImportListExclusions.MangaBakaId`; `016_v1_3_add_max_chapter_number.cs` adds `Manga.MaxChapterNumber`; `015_v1_3_add_user_alternative_titles.cs` adds the nullable `UserAlternativeTitles` column; `014_v1_3_unique_mangabaka_id.cs` adds the `IX_Manga_MangaBakaId` UNIQUE index; `010_v1_3_retire_in_process_cleanup.cs` is the Phase 39 in-process-cleanup one-shot earlier in the chain) |
+| `Migration/` | Manga baseline `001_mangarr_baseline.cs` + sequential migrations through `019_v1_3_add_manga_merged_into_mangabaka_id.cs` (the head — adds the nullable `Manga.MergedIntoMangaBakaId`; `018_v1_3_dedupe_manga_title_slugs.cs` repairs duplicate/empty `Manga.TitleSlug`; `017_v1_3_add_importlist_exclusion_mangabaka_id.cs` adds `ImportListExclusions.MangaBakaId`; `016_v1_3_add_max_chapter_number.cs` adds `Manga.MaxChapterNumber`; `015_v1_3_add_user_alternative_titles.cs` adds the nullable `UserAlternativeTitles` column; `014_v1_3_unique_mangabaka_id.cs` adds the `IX_Manga_MangaBakaId` UNIQUE index; `010_v1_3_retire_in_process_cleanup.cs` is the Phase 39 in-process-cleanup one-shot earlier in the chain) |
 | `Converters/` | Dapper / JSON converters (Quality, Languages, OsPath, etc.) |
 | `Extensions/` | Mapping extensions |
 | `Events/` | DB events |
@@ -366,11 +366,11 @@ Add a migration when changing schema:
 **Post-v1.0.0 append policy:** v1.0.0 has shipped, so the pre-v1 edit-`001`-in-place
 rule no longer applies — schema changes APPEND a new sequential migration file
 (the baseline `001_mangarr_baseline.cs` is frozen; the head is now
-`018_v1_3_dedupe_manga_title_slugs.cs`). Add the next number:
+`019_v1_3_add_manga_merged_into_mangabaka_id.cs`). Add the next number:
 
 ```csharp
-// NzbDrone.Core/Datastore/Migration/019_my_new_change.cs
-[Migration(19)]
+// NzbDrone.Core/Datastore/Migration/020_my_new_change.cs
+[Migration(20)]
 public class my_new_change : NzbDroneMigrationBase
 {
     protected override void MainDbUpgrade()

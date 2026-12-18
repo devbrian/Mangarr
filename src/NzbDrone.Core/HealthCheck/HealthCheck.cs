@@ -83,6 +83,7 @@ namespace NzbDrone.Core.HealthCheck
         IndexerSearchNoInteractive,
         IndexerStatusAllUnavailable,
         IndexerStatusUnavailable,
+        MergedMangaDuplicate,
         MinimumApiKeyLength,
         MissingChapterList,
         MountSeries,
