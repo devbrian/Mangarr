@@ -208,6 +208,42 @@ namespace NzbDrone.Core.Test.MetadataSource.MangaBaka
             result.Should().ContainSingle().Which.MangaBakaId.Should().Be(927);
         }
 
+        private void GivenRecords(params MangaBakaSeries[] records)
+        {
+            Mocker.GetMock<IHttpClient>()
+                  .Setup(c => c.Get<MangaBakaSeriesResource>(It.IsAny<HttpRequest>()))
+                  .Returns<HttpRequest>(req =>
+                  {
+                      var resource = new MangaBakaSeriesResource { Data = records.Single(r => req.Url.FullUri.EndsWith("/" + r.Id)) };
+                      var raw = new HttpResponse(req, new HttpHeader { ContentType = "application/json" }, JsonConvert.SerializeObject(resource), HttpStatusCode.OK);
+                      return new HttpResponse<MangaBakaSeriesResource>(raw);
+                  });
+        }
+
+        [Test]
+        public void lookup_by_id_follows_a_merge_chain_to_the_active_record()
+        {
+            GivenRecords(
+                new MangaBakaSeries { Id = 591177, Title = "Old", State = "merged", MergedWith = 927 },
+                new MangaBakaSeries { Id = 927, Title = "Older", State = "merged", MergedWith = 1000 },
+                new MangaBakaSeries { Id = 1000, Title = "Survivor", State = "active" });
+
+            Subject.SearchForNewMangaByMangaDexId("591177").Should().ContainSingle().Which.MangaBakaId.Should().Be(1000);
+        }
+
+        [Test]
+        public void lookup_by_id_returns_nothing_for_a_merge_cycle_or_a_deleted_target()
+        {
+            GivenRecords(
+                new MangaBakaSeries { Id = 1, Title = "A", State = "merged", MergedWith = 2 },
+                new MangaBakaSeries { Id = 2, Title = "B", State = "merged", MergedWith = 1 },
+                new MangaBakaSeries { Id = 3, Title = "C", State = "merged", MergedWith = 4 },
+                new MangaBakaSeries { Id = 4, Title = "D", State = "deleted" });
+
+            Subject.SearchForNewMangaByMangaDexId("1").Should().BeEmpty();
+            Subject.SearchForNewMangaByMangaDexId("3").Should().BeEmpty();
+        }
+
         // quick-260608-l2e: all five additional cross-source ids (kitsu/ann/shikimori as int,
         // anime_planet/manga_updates as string) map straight from the real series `source` block.
         // Reads the live captured payload (series_by_id_3397.json — Solo Leveling) through the

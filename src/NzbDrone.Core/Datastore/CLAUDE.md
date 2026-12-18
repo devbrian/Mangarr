@@ -37,7 +37,7 @@ Naming convention: `NNN_short_description_in_snake_case.cs` where `NNN` is seque
 
 ```csharp
 // Next sequential number after the current head (019) — illustrative.
-[Migration(19)]
+[Migration(20)]
 public class my_change : NzbDroneMigrationBase
 {
     protected override void MainDbUpgrade()

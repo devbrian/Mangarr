@@ -469,6 +469,12 @@ namespace NzbDrone.Core.Manga
                         return;
                     }
 
+                    if (hop == MaxMergeHops)
+                    {
+                        // Out of budget: do not repoint at a record that will not be fetched.
+                        break;
+                    }
+
                     _logger.Info("Manga {0} ({1} id {2}) was merged at the source into id {3}; repointing",
                         existing.Title,
                         primaryDef.Name,
@@ -478,6 +484,7 @@ namespace NzbDrone.Core.Manga
                     existing.MangaBakaId = targetId;
                     existing.MergedIntoMangaBakaId = null;
                     _mangaService.UpdateManga(existing, publishUpdatedEvent: false);
+                    previousFlag = null;
                     sourceId = e.MergedIntoId;
                 }
             }

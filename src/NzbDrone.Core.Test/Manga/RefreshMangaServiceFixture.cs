@@ -565,6 +565,44 @@ namespace NzbDrone.Core.Test.MangaTests
         }
 
         [Test]
+        public void Execute_stops_repointing_when_the_merge_hop_budget_is_exhausted()
+        {
+            // 0 -> 1 -> ... -> 7: more hops than the budget. The manga must end on a record
+            // that was actually fetched, never on one that was only named.
+            var existing = new Manga.Manga { Id = 1, Title = "Zzz Unmatched", MangaBakaId = 10, Path = TestMangaPath };
+            var stub = GivenMangaBakaPrimary(existing, null, new Manga.Manga { Id = 1 });
+            stub.MergedIds = Enumerable.Range(10, 7).ToDictionary(i => i.ToString(), i => (i + 1).ToString());
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            stub.GetMangaInfoCalls.Should().Contain(existing.MangaBakaId.Value.ToString());
+            stub.GetMangaInfoCalls.Should().HaveCount(6);
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void Execute_saves_duplicate_flag_when_collision_follows_a_repoint()
+        {
+            // Already flagged 300; the record now merges to free id 200, which merges to 300.
+            var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 100, MergedIntoMangaBakaId = 300, Path = TestMangaPath };
+            var stub = GivenMangaBakaPrimary(existing, null, new Manga.Manga { Id = 1 });
+            stub.MergedIds = new Dictionary<string, string> { { "100", "200" }, { "200", "300" } };
+            Mocker.GetMock<IMangaService>().Setup(m => m.FindByMangaBakaId(300)).Returns(new Manga.Manga { Id = 2, MangaBakaId = 300 });
+
+            var savedFlags = new List<int?>();
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.UpdateManga(It.IsAny<Manga.Manga>(), It.IsAny<bool>()))
+                  .Callback<Manga.Manga, bool>((m, _) => savedFlags.Add(m.MergedIntoMangaBakaId))
+                  .Returns<Manga.Manga, bool>((m, _) => m);
+
+            Subject.Execute(new RefreshMangaCommand(new List<int> { 1 }));
+
+            existing.MangaBakaId.Should().Be(200);
+            savedFlags.Should().Equal(null, 300);
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
         public void Execute_flags_manga_as_duplicate_when_merge_target_is_already_in_library()
         {
             var existing = new Manga.Manga { Id = 1, Title = "Method Actor", MangaBakaId = 591177, Status = MangaStatusType.Ongoing, Path = TestMangaPath };

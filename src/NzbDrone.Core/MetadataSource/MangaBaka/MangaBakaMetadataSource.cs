@@ -58,6 +58,9 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
         // drive an unbounded 1..N allocation. Clamp + Warn before the loop (D-05 / T-41).
         private const int MaxWholeCap = 5000;
 
+        // Merge hops followed by a by-id lookup before giving up.
+        private const int MaxMergeHops = 5;
+
         private MangaBakaApi _api;
 
         public MangaBakaMetadataSource(IHttpClient httpClient, Logger logger)
@@ -163,17 +166,25 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
         /// </summary>
         public override List<NzbDrone.Core.Manga.Manga> SearchForNewMangaByMangaDexId(string mangaBakaId)
         {
+            // Looking up a merged id returns the record it was merged into. Chains are followed,
+            // bounded and cycle-checked; a chain that never reaches a live record yields nothing.
+            var visited = new HashSet<string>();
+
             try
             {
-                try
+                while (visited.Count <= MaxMergeHops && visited.Add(mangaBakaId))
                 {
-                    return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(mangaBakaId).Item1 };
+                    try
+                    {
+                        return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(mangaBakaId).Item1 };
+                    }
+                    catch (MangaMergedException e)
+                    {
+                        mangaBakaId = e.MergedIntoId;
+                    }
                 }
-                catch (MangaMergedException e)
-                {
-                    // Looking up a merged id returns the record it was merged into (one hop).
-                    return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(e.MergedIntoId).Item1 };
-                }
+
+                return new List<NzbDrone.Core.Manga.Manga>();
             }
             catch (MangaNotFoundException)
             {
