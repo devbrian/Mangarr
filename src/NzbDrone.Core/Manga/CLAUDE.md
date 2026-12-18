@@ -72,7 +72,7 @@ This directory was the **manga-side parallel** of the Sonarr `src/NzbDrone.Core/
 Different manga routinely share a title, so neither `Title.ToUrlSlug()` nor a title-only folder is unique. `AddMangaService.PrepareForAdd` therefore works against an `AddReservations` set (every slug + path in the library, plus the items already accepted in the current bulk batch):
 
 - **`TitleSlug`** (the `/manga/:titleSlug` route key): the plain title slug when free; otherwise `<slug>-<MangaBakaId>`. A title with no Latin letters/digits slugs to empty and becomes `manga-<MangaBakaId>`. Without a MangaBakaId the suffix falls back to the MangaDex GUID, `al<AniListId>`, then `mal<MalId>`.
-- **`Path`**: only the folder the service COMPUTES is disambiguated — a taken `<root>/<folder>` becomes `<root>/<folder> [MangaBakaId-<id>]`. A path supplied by the caller is never rewritten.
+- **`Path`**: only the folder the service COMPUTES is disambiguated — a taken `<root>/<folder>` becomes `<root>/<folder> [MangaBakaId-<id>]`. A path supplied by the caller is never rewritten. If the final path is still taken (explicit path, or the id-tagged fallback is taken too) the add is rejected with the `MangaPathValidator` message — this check uses the reservations, so it also catches two items of one bulk batch.
 - **`AddMangaValidator`** wires `MangaPathValidator` + `MangaTitleSlugValidator` as the final guard, so an explicit path that another manga owns is rejected.
 
 Not covered: editing a manga (PUT) and bulk root-folder moves do not run these checks, and nothing separates manga that already share a folder. Existing duplicate/empty slugs are repaired by Migration 018.

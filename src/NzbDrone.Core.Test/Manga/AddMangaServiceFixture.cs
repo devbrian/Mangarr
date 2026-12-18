@@ -599,7 +599,7 @@ namespace NzbDrone.Core.Test.MangaTests
         [Test]
         public void Add_uses_plain_title_slug_and_computed_folder_when_nothing_collides()
         {
-            var root = "/manga".AsOsAgnostic();
+            var root = @"C:\manga".AsOsAgnostic();
             GivenLibrary(new Manga.Manga { Id = 1, Title = "Other", TitleSlug = "other", Path = Path.Combine(root, "Other") });
 
             var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
@@ -611,7 +611,7 @@ namespace NzbDrone.Core.Test.MangaTests
         [Test]
         public void Add_appends_source_id_to_slug_already_held_by_another_manga()
         {
-            var root = "/manga".AsOsAgnostic();
+            var root = @"C:\manga".AsOsAgnostic();
             GivenLibrary(new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = Path.Combine(root, "Somewhere Else") });
 
             var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
@@ -624,7 +624,7 @@ namespace NzbDrone.Core.Test.MangaTests
         {
             _primaryResult.Title = "葬送のフリーレン";
 
-            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "葬送のフリーレン", RootFolderPath = "/manga".AsOsAgnostic() });
+            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "葬送のフリーレン", RootFolderPath = @"C:\manga".AsOsAgnostic() });
 
             added.TitleSlug.Should().Be("manga-4321");
         }
@@ -632,7 +632,7 @@ namespace NzbDrone.Core.Test.MangaTests
         [Test]
         public void Add_disambiguates_computed_folder_already_owned_by_another_manga()
         {
-            var root = "/manga".AsOsAgnostic();
+            var root = @"C:\manga".AsOsAgnostic();
             GivenLibrary(new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = Path.Combine(root, "Test Manga") });
 
             var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
@@ -641,23 +641,65 @@ namespace NzbDrone.Core.Test.MangaTests
         }
 
         [Test]
-        public void Add_never_rewrites_an_explicit_path()
+        public void Add_rejects_an_explicit_path_owned_by_another_manga_without_rewriting_it()
         {
-            // An explicit path that collides is the validator's job (MangaPathValidator) — the
-            // service must not silently move the user's chosen folder.
-            var root = "/manga".AsOsAgnostic();
+            var root = @"C:\manga".AsOsAgnostic();
             var explicitPath = Path.Combine(root, "Test Manga");
             GivenLibrary(new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = explicitPath });
 
-            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root, Path = explicitPath });
+            var newManga = new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root, Path = explicitPath };
 
-            added.Path.Should().Be(explicitPath);
+            Action add = () => Subject.AddManga(newManga);
+
+            add.Should().Throw<FluentValidation.ValidationException>().WithMessage("*already configured for another manga*");
+            newManga.Path.Should().Be(explicitPath, "a path the caller chose is never silently moved");
+            Mocker.GetMock<IMangaService>().Verify(m => m.AddManga(It.IsAny<Manga.Manga>()), Times.Never());
+        }
+
+        [Test]
+        public void Add_rejects_when_the_id_tagged_fallback_folder_is_taken_too()
+        {
+            var root = @"C:\manga".AsOsAgnostic();
+            GivenLibrary(
+                new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = Path.Combine(root, "Test Manga") },
+                new Manga.Manga { Id = 2, Title = "Squatter", TitleSlug = "squatter", Path = Path.Combine(root, "Test Manga [MangaBakaId-4321]") });
+
+            Action add = () => Subject.AddManga(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
+
+            add.Should().Throw<FluentValidation.ValidationException>().WithMessage("*already configured for another manga*");
+        }
+
+        [Test]
+        public void Bulk_add_rejects_a_second_item_with_the_same_explicit_path()
+        {
+            var root = @"C:\manga".AsOsAgnostic();
+            var explicitPath = Path.Combine(root, "Shared");
+            GivenLibrary();
+
+            List<Manga.Manga> persisted = null;
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.AddManga(It.IsAny<List<Manga.Manga>>()))
+                  .Returns<List<Manga.Manga>>(m =>
+                  {
+                      persisted = m;
+                      return m;
+                  });
+
+            Subject.AddManga(
+                new List<Manga.Manga>
+                {
+                    new Manga.Manga { MangaDexId = Guid.NewGuid(), MangaBakaId = 111, Title = "Test Manga", RootFolderPath = root, Path = explicitPath },
+                    new Manga.Manga { MangaDexId = Guid.NewGuid(), MangaBakaId = 222, Title = "Test Manga", RootFolderPath = root, Path = explicitPath }
+                },
+                ignoreErrors: true);
+
+            persisted.Should().ContainSingle().Which.MangaBakaId.Should().Be(111);
         }
 
         [Test]
         public void Bulk_add_keeps_same_titled_manga_of_one_batch_apart()
         {
-            var root = "/manga".AsOsAgnostic();
+            var root = @"C:\manga".AsOsAgnostic();
             GivenLibrary();
 
             List<Manga.Manga> persisted = null;

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using FluentValidation;
+using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
@@ -14,6 +15,7 @@ using NzbDrone.Core.MetadataSource.MangaDex;
 using NzbDrone.Core.MetadataSource.MyAnimeList;
 using NzbDrone.Core.Organizer.Manga;
 using NzbDrone.Core.Parser.Manga;
+using NzbDrone.Core.Validation.Paths;
 
 namespace NzbDrone.Core.Manga
 {
@@ -363,12 +365,17 @@ namespace NzbDrone.Core.Manga
                 // (MangaPathValidator) rejects it instead.
                 var idLabel = GetIdLabel(newManga);
 
+                // If the id-tagged folder is taken as well, the path is left colliding and the
+                // reservation check after validation rejects the add.
                 if (idLabel != null && reservations.IsPathTaken(newManga.Path))
                 {
                     var uniquePath = Path.Combine(newManga.RootFolderPath, $"{folderName} [{idLabel}]");
 
-                    _logger.Info("Folder '{0}' is already used by another manga; using '{1}' for {2}", newManga.Path, uniquePath, newManga.Title);
-                    newManga.Path = uniquePath;
+                    if (!reservations.IsPathTaken(uniquePath))
+                    {
+                        _logger.Info("Folder '{0}' is already used by another manga; using '{1}' for {2}", newManga.Path, uniquePath, newManga.Title);
+                        newManga.Path = uniquePath;
+                    }
                 }
             }
 
@@ -408,6 +415,21 @@ namespace NzbDrone.Core.Manga
             if (!validationResult.IsValid)
             {
                 throw new ValidationException(validationResult.Errors);
+            }
+
+            // MangaPathValidator only sees persisted manga. The reservations also hold the
+            // earlier items of the current bulk batch, so a later item that ends up on a folder
+            // one of them already took — an explicit path, or a computed folder whose id-tagged
+            // fallback is taken too — is rejected here with the validator's own message.
+            if (reservations.IsPathTaken(newManga.Path))
+            {
+                throw new ValidationException(new[]
+                {
+                    new ValidationFailure(nameof(Manga.Path), $"Path '{newManga.Path}' is already configured for another manga", newManga.Path)
+                    {
+                        ErrorCode = nameof(MangaPathValidator)
+                    }
+                });
             }
 
             return primaryManga;

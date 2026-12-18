@@ -202,6 +202,9 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
         [TestCase("{Manga.Title} (al-{AniListId})", "Solo Leveling")]
         [TestCase("{Manga.Title} [{MangaBakaId}] [mal-{MalId}]", "Solo Leveling [4321]")]
         [TestCase("{Manga.Title} - {MalId}", "Solo Leveling -")]
+        [TestCase("{Manga.Title} [{MalId}-MAL]", "Solo Leveling")]
+        [TestCase("{Manga.Title} [{MalId} {AniListId}]", "Solo Leveling")]
+        [TestCase("{Manga.Title} [mb-{MangaBakaId} mal-{MalId}]", "Solo Leveling [mb-4321 mal-]")]
         public void GetMangaFolder_drops_only_the_bracket_group_of_an_empty_id(string format, string expected)
         {
             _namingConfig.MangaFolderFormat = format;

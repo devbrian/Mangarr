@@ -22,9 +22,6 @@ namespace NzbDrone.Core.Organizer.Manga
     // Phase 8 cleanup: collapse to canonical FileNameBuilder when Tv/ deletes.
     public class MangaFileNameBuilder : IBuildMangaFileNames
     {
-        // Left behind by an id token that has no value — see EmptyIdGroupRegex.
-        private const string EmptyIdMarker = "\u0001";
-
         // Token regex — Sonarr's FileNameBuilder.TitleRegex shape with widened customFormat class
         // to admit '.' (for :000.0 chapter-number decimal padding).
         private static readonly Regex TitleRegex = new Regex(
@@ -49,10 +46,15 @@ namespace NzbDrone.Core.Organizer.Manga
         private static readonly Regex TitlePrefixRegex = new Regex(@"^(The|An|A) (.+)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex CollapseWhitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
 
-        // An id token with no value leaves a marker so the literal bracket group around it can be
-        // dropped: "{Manga.Title} [MangaBakaId-{MangaBakaId}]" renders "Title", not
-        // "Title [MangaBakaId-]", for a manga that has no MangaBaka id.
-        private static readonly Regex EmptyIdGroupRegex = new Regex(@"\s*[\[(][^\[\]()\u0001]*\u0001[\])]", RegexOptions.Compiled);
+        // A literal bracket group in the FORMAT whose only tokens are id tokens, e.g. the
+        // " [MangaBakaId-{MangaBakaId}]" of the default folder format. When none of its ids has a
+        // value the whole group is dropped, so the folder is "Title" rather than
+        // "Title [MangaBakaId-]". Matched against the format, before substitution, so brackets
+        // that are part of a title are never touched.
+        private static readonly Regex IdGroupRegex = new Regex(
+            @"\s*[\[(](?<body>[^\[\](){}]*(?:\{[^{}]+\}[^\[\](){}]*)+)[\])]",
+            RegexOptions.Compiled);
+
         private static readonly HashSet<string> IdTokens = new HashSet<string>
         {
             "manga.mangadexid", "mangadexid",
@@ -171,7 +173,9 @@ namespace NzbDrone.Core.Organizer.Manga
             // token. Lazy avoids paying the cost for patterns with zero media-info tokens.
             var mediaInfo = new Lazy<ChapterMediaInfo>(() => GetChapterFileMediaInfo(chapters));
 
-            var resolvedPattern = TitleRegex.Replace(pattern, match =>
+            pattern = IdGroupRegex.Replace(pattern, group => HasOnlyEmptyIdTokens(group.Groups["body"].Value, manga) ? string.Empty : group.Value);
+
+            return TitleRegex.Replace(pattern, match =>
             {
                 if (match.Groups["escaped"].Success)
                 {
@@ -192,15 +196,25 @@ namespace NzbDrone.Core.Organizer.Manga
 
                 if (resolved.IsNullOrWhiteSpace())
                 {
-                    return IdTokens.Contains(canonicalToken) ? EmptyIdMarker : string.Empty;
+                    return string.Empty;
                 }
 
                 return prefix + resolved + suffix;
             });
+        }
 
-            resolvedPattern = EmptyIdGroupRegex.Replace(resolvedPattern, string.Empty);
+        // True when every token in the group is an id token and none of them has a value.
+        // A group that mixes in any other token, or has at least one id present, is kept.
+        private bool HasOnlyEmptyIdTokens(string groupBody, MangaModel manga)
+        {
+            var tokens = TitleRegex.Matches(groupBody)
+                .Where(m => !m.Groups["escaped"].Success)
+                .Select(m => NormalizeToken(m.Groups["token"].Value.ToLowerInvariant()))
+                .ToList();
 
-            return resolvedPattern.Replace(EmptyIdMarker, string.Empty);
+            return tokens.Count > 0 &&
+                   tokens.All(t => IdTokens.Contains(t) &&
+                                   ResolveTokenValue(t, string.Empty, manga, chapters: null, release: null, mediaInfo: null).IsNullOrWhiteSpace());
         }
 
         private static string NormalizeToken(string token)

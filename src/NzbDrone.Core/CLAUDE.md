@@ -370,7 +370,7 @@ rule no longer applies — schema changes APPEND a new sequential migration file
 
 ```csharp
 // NzbDrone.Core/Datastore/Migration/019_my_new_change.cs
-[Migration(18)]
+[Migration(19)]
 public class my_new_change : NzbDroneMigrationBase
 {
     protected override void MainDbUpgrade()

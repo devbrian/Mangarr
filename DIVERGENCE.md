@@ -1782,7 +1782,7 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 | Area | Sonarr | Mangarr |
 |------|--------|---------|
 | Default folder format | `{Series TitleYear}` | `{Manga.Title} [MangaBakaId-{MangaBakaId}]` (every preset + `NamingConfig.Default`); fresh installs only |
-| Empty id token inside a literal bracket group | n/a (TVDB id always present) | the `[...]` / `(...)` group is dropped when its id token has no value |
+| Empty id token inside a literal bracket group | n/a (TVDB id always present) | a `[...]` / `(...)` group made only of id tokens is dropped when none of them has a value |
 | Id tokens | `{TvdbId}` etc. | `{MangaBakaId}` added; all four id tokens resolve bare and as `{Manga.XxxId}` |
 | `CleanTitle` / `TitleFirstCharacter` tokens | `FileNameBuilder` | re-ported into `MangaFileNameBuilder` (handlers were lost with the TV builder) |
 | `TitleSlug` on add | supplied by SkyHook; `SeriesTitleSlugValidator` rejects a duplicate | derived from the title; a taken or empty slug gets the source id appended, then `MangaTitleSlugValidator` runs |

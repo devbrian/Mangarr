@@ -36,8 +36,8 @@ Naming convention: `NNN_short_description_in_snake_case.cs` where `NNN` is seque
 **Migration 010 (Phase 39 RETIRE-03)** — the one-shot on-upgrade orphan-state cleanup for the retired in-process codepath (no longer the head, but the most structurally significant mid-chain migration): it `DELETE`s the orphan `DownloadClients` row (`Implementation = 'InProcessImageDownloadClient'`), `DELETE`s the orphan `Indexers` rows (`Implementation IN ('MangaDexIndexer','ComixIndexer')`), resets the two stale `IndexerSourceStatus` rows scoped to the retired source keys (`'mangadex'`,`'comix.to'`) so live gateway status survives, and `DROP`s the now-empty `ChapterDownloadState` staging table. Pure DELETE+DROP (seeds zero rows — Anti-Pattern C floor); pinned by `Migration010Fixture` (5/5 on SQLite).
 
 ```csharp
-// Next sequential number after the current head (017) — illustrative.
-[Migration(18)]
+// Next sequential number after the current head (018) — illustrative.
+[Migration(19)]
 public class my_change : NzbDroneMigrationBase
 {
     protected override void MainDbUpgrade()
