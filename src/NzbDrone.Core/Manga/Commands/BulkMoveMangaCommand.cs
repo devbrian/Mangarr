@@ -30,7 +30,11 @@ namespace NzbDrone.Core.Manga.Commands
                 return false;
             }
 
-            return MangaId.Equals(other.MangaId);
+            // DestinationPath is part of the identity: CommandQueueManager.Push drops a command
+            // that equals one already queued, and a later bulk move of the same manga to a
+            // DIFFERENT folder must not be swallowed by an earlier one still waiting to run.
+            return MangaId.Equals(other.MangaId) &&
+                   string.Equals(DestinationPath, other.DestinationPath, StringComparison.Ordinal);
         }
 
         public override bool Equals(object obj)
@@ -45,7 +49,7 @@ namespace NzbDrone.Core.Manga.Commands
                 return false;
             }
 
-            return MangaId.Equals(((BulkMoveManga)obj).MangaId);
+            return Equals((BulkMoveManga)obj);
         }
 
         public override int GetHashCode()

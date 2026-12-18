@@ -149,11 +149,34 @@ public class MangaEditorController : Controller
                 move.DestinationPath = updated.FirstOrDefault(m => m.Id == move.MangaId)?.Path;
             }
 
-            _commandQueueManager.Push(new BulkMoveMangaCommand
+            try
             {
-                DestinationRootFolder = resource.RootFolderPath,
-                Manga = mangaToMove
-            });
+                _commandQueueManager.Push(new BulkMoveMangaCommand
+                {
+                    DestinationRootFolder = resource.RootFolderPath,
+                    Manga = mangaToMove
+                });
+            }
+            catch
+            {
+                // The new paths are saved but no move will run: put every manga back on the
+                // folder its files are still in, then surface the failure. RootFolderPath is
+                // cleared so UpdateManga persists the restored Path instead of recomputing it.
+                foreach (var m in updated)
+                {
+                    var move = mangaToMove.FirstOrDefault(x => x.MangaId == m.Id);
+
+                    if (move != null)
+                    {
+                        m.Path = move.SourcePath;
+                        m.RootFolderPath = null;
+                    }
+                }
+
+                _mangaService.UpdateManga(updated, true);
+
+                throw;
+            }
         }
 
         var result = new List<MangaResource>(updated.Count);

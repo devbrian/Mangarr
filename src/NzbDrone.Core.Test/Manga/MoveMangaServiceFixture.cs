@@ -187,5 +187,26 @@ namespace NzbDrone.Core.Test.MangaTests
             Mocker.GetMock<IDiskTransferService>()
                   .Verify(v => v.TransferFolder(_bulkCommand.Manga.First().SourcePath, resolved, TransferMode.Move), Times.Once());
         }
+
+        [Test]
+        public void bulk_move_commands_with_different_destinations_are_not_duplicates()
+        {
+            // CommandQueueManager.Push drops a command equal to one already queued. A later move
+            // of the same manga to a different folder must still be queued.
+            BulkMoveMangaCommand Command(string destination) => new BulkMoveMangaCommand
+            {
+                DestinationRootFolder = _bulkCommand.DestinationRootFolder,
+                Manga = new List<BulkMoveManga>
+                {
+                    new BulkMoveManga { MangaId = 1, SourcePath = @"C:\Test\Manga\Title".AsOsAgnostic(), DestinationPath = destination }
+                }
+            };
+
+            var first = Path.Combine(_bulkCommand.DestinationRootFolder, "Title");
+            var second = Path.Combine(_bulkCommand.DestinationRootFolder, "Title [MangaBakaId-10651]");
+
+            Assert.That(NzbDrone.Core.Messaging.Commands.CommandEqualityComparer.Instance.Equals(Command(first), Command(second)), Is.False);
+            Assert.That(NzbDrone.Core.Messaging.Commands.CommandEqualityComparer.Instance.Equals(Command(first), Command(first)), Is.True);
+        }
     }
 }

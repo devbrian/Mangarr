@@ -161,7 +161,7 @@ The backend MoveManga slice (`MoveMangaCommand` + `BulkMoveMangaCommand` + `Move
 **Folder-collision guard (2026-12-18) — diverges from the Sonarr ordering above:** a path CHANGE must not land on a folder another manga owns (rules in `NzbDrone.Core.Manga.MangaPathCollision`).
 
 - `MangaController.UpdateManga` throws a `ValidationException` (400, `MangaPathValidator` error code) BEFORE pushing `MoveMangaCommand` when `resource.Path` differs from the stored path and another manga owns it. An unchanged path is never checked.
-- `MangaEditorController.SaveAll` now calls `IMangaService.UpdateManga(List, bool)` FIRST and pushes `BulkMoveMangaCommand` AFTER, copying each updated manga's `Path` into `BulkMoveManga.DestinationPath`. `UpdateManga` id-tags a computed folder that is taken and rejects the edit otherwise; a rejected edit queues no move.
+- `MangaEditorController.SaveAll` now calls `IMangaService.UpdateManga(List, bool)` FIRST and pushes `BulkMoveMangaCommand` AFTER, copying each updated manga's `Path` into `BulkMoveManga.DestinationPath`. `UpdateManga` id-tags a computed folder that is taken and rejects the edit otherwise; a rejected edit queues no move. If queueing the move itself fails, the original paths are restored and the failure is rethrown. `BulkMoveManga` equality includes `DestinationPath`, so a later move of the same manga to a different folder is not dropped as a duplicate of one still queued.
 
 **Phase 15 collapse target:** `MoveMangaCommand` + `BulkMoveMangaCommand` + `MoveMangaService` collapse with their TV peers when `Tv/` deletes — Manga prefix dropped to canonical names.
 
