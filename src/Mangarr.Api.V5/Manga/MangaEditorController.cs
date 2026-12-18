@@ -136,16 +136,48 @@ public class MangaEditorController : Controller
         // (so the new Manga.Path lands in the right shape on the row
         // regardless of whether the on-disk move runs). Mirrors upstream
         // Sonarr SeriesEditorController.SaveAll lines 90-100 verbatim.
+        // Resolve and persist the new paths BEFORE queueing the move. UpdateManga rejects the
+        // edit (ValidationException -> 400) when a manga would land on a folder another manga
+        // owns, and may id-tag a computed folder; the move must use exactly those paths, and
+        // must not be queued at all when the edit is rejected.
+        var updated = _mangaService.UpdateManga(mangaToUpdate, !resource.MoveFiles);
+
         if (resource.MoveFiles && mangaToMove.Any())
         {
-            _commandQueueManager.Push(new BulkMoveMangaCommand
+            foreach (var move in mangaToMove)
             {
-                DestinationRootFolder = resource.RootFolderPath,
-                Manga = mangaToMove
-            });
-        }
+                move.DestinationPath = updated.FirstOrDefault(m => m.Id == move.MangaId)?.Path;
+            }
 
-        var updated = _mangaService.UpdateManga(mangaToUpdate, !resource.MoveFiles);
+            try
+            {
+                _commandQueueManager.Push(new BulkMoveMangaCommand
+                {
+                    DestinationRootFolder = resource.RootFolderPath,
+                    Manga = mangaToMove
+                });
+            }
+            catch
+            {
+                // The new paths are saved but no move will run: put every manga back on the
+                // folder its files are still in, then surface the failure. RootFolderPath is
+                // cleared so UpdateManga persists the restored Path instead of recomputing it.
+                foreach (var m in updated)
+                {
+                    var move = mangaToMove.FirstOrDefault(x => x.MangaId == m.Id);
+
+                    if (move != null)
+                    {
+                        m.Path = move.SourcePath;
+                        m.RootFolderPath = null;
+                    }
+                }
+
+                _mangaService.UpdateManga(updated, true);
+
+                throw;
+            }
+        }
 
         var result = new List<MangaResource>(updated.Count);
         foreach (var m in updated)

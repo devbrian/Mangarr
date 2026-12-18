@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
@@ -8,6 +11,7 @@ using NzbDrone.Core.Manga.Events;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Organizer.Manga;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Test.Common;
 
 namespace NzbDrone.Core.Test.MangaTests
 {
@@ -174,6 +178,104 @@ namespace NzbDrone.Core.Test.MangaTests
 
             result.Should().HaveCount(3);
             result.Should().Contain(m => m.Id == 101);
+        }
+
+        // ===================== Bulk update — folder collisions =====================
+
+        private static NzbDrone.Core.Manga.Manga BulkManga(int id, string title, string path, int? mangaBakaId, string rootFolderPath)
+        {
+            return new NzbDrone.Core.Manga.Manga { Id = id, Title = title, Path = path, MangaBakaId = mangaBakaId, RootFolderPath = rootFolderPath };
+        }
+
+        private void GivenLibraryPaths(params (int Id, string Path)[] paths)
+        {
+            Mocker.GetMock<IMangaRepository>()
+                  .Setup(r => r.AllMangaPaths())
+                  .Returns(() => paths.ToDictionary(p => p.Id, p => p.Path));
+        }
+
+        private void GivenBuiltPath(int mangaId, string path)
+        {
+            Mocker.GetMock<IBuildMangaPaths>()
+                  .Setup(b => b.BuildPath(It.Is<NzbDrone.Core.Manga.Manga>(m => m.Id == mangaId), It.IsAny<bool>()))
+                  .Returns(path);
+        }
+
+        [Test]
+        public void Bulk_update_id_tags_a_computed_folder_another_manga_owns()
+        {
+            var oldRoot = @"C:\old".AsOsAgnostic();
+            var newRoot = @"C:\new".AsOsAgnostic();
+            var taken = Path.Combine(newRoot, "Shaman");
+
+            GivenLibraryPaths((1, Path.Combine(oldRoot, "Shaman")), (2, taken));
+            GivenBuiltPath(1, taken);
+
+            var moving = BulkManga(1, "Shaman", Path.Combine(oldRoot, "Shaman"), 10651, newRoot);
+
+            Subject.UpdateManga(new List<NzbDrone.Core.Manga.Manga> { moving }, useExistingRelativeFolder: false);
+
+            moving.Path.Should().Be(Path.Combine(newRoot, "Shaman [MangaBakaId-10651]"));
+            Mocker.GetMock<IMangaRepository>().Verify(r => r.UpdateMany(It.IsAny<IList<NzbDrone.Core.Manga.Manga>>()), Times.Once());
+        }
+
+        [Test]
+        public void Bulk_update_keeps_two_same_titled_manga_of_one_batch_apart()
+        {
+            var oldRoot = @"C:\old".AsOsAgnostic();
+            var newRoot = @"C:\new".AsOsAgnostic();
+            var computed = Path.Combine(newRoot, "Shaman");
+
+            GivenLibraryPaths((1, Path.Combine(oldRoot, "Shaman A")), (2, Path.Combine(oldRoot, "Shaman B")));
+            GivenBuiltPath(1, computed);
+            GivenBuiltPath(2, computed);
+
+            var first = BulkManga(1, "Shaman", Path.Combine(oldRoot, "Shaman A"), 52964, newRoot);
+            var second = BulkManga(2, "Shaman", Path.Combine(oldRoot, "Shaman B"), 10651, newRoot);
+
+            Subject.UpdateManga(new List<NzbDrone.Core.Manga.Manga> { first, second }, useExistingRelativeFolder: false);
+
+            first.Path.Should().Be(computed);
+            second.Path.Should().Be(Path.Combine(newRoot, "Shaman [MangaBakaId-10651]"));
+        }
+
+        [Test]
+        public void Bulk_update_rejects_a_re_rooted_existing_folder_another_manga_owns()
+        {
+            // useExistingRelativeFolder=true keeps the folder NAME, so it cannot be id-tagged:
+            // the whole bulk edit is rejected and nothing is persisted.
+            var oldRoot = @"C:\old".AsOsAgnostic();
+            var newRoot = @"C:\new".AsOsAgnostic();
+            var taken = Path.Combine(newRoot, "Shaman");
+
+            GivenLibraryPaths((1, Path.Combine(oldRoot, "Shaman")), (2, taken));
+            GivenBuiltPath(1, taken);
+
+            var moving = BulkManga(1, "Shaman", Path.Combine(oldRoot, "Shaman"), 10651, newRoot);
+
+            Action update = () => Subject.UpdateManga(new List<NzbDrone.Core.Manga.Manga> { moving }, useExistingRelativeFolder: true);
+
+            update.Should().Throw<FluentValidation.ValidationException>().WithMessage("*already configured for another manga*");
+            Mocker.GetMock<IMangaRepository>().Verify(r => r.UpdateMany(It.IsAny<IList<NzbDrone.Core.Manga.Manga>>()), Times.Never());
+            Mocker.GetMock<IEventAggregator>().Verify(e => e.PublishEvent(It.IsAny<MangaBulkEditedEvent>()), Times.Never());
+        }
+
+        [Test]
+        public void Bulk_update_does_not_reject_a_manga_whose_already_shared_folder_is_unchanged()
+        {
+            // Two manga that ALREADY share a folder must stay editable: only a path CHANGE is checked.
+            var root = @"C:\manga".AsOsAgnostic();
+            var shared = Path.Combine(root, "Shaman");
+
+            GivenLibraryPaths((1, shared), (2, shared));
+            GivenBuiltPath(1, shared);
+
+            var edited = BulkManga(1, "Shaman", shared, 52964, root);
+
+            Subject.UpdateManga(new List<NzbDrone.Core.Manga.Manga> { edited }, useExistingRelativeFolder: true);
+
+            edited.Path.Should().Be(shared);
+            Mocker.GetMock<IMangaRepository>().Verify(r => r.UpdateMany(It.IsAny<IList<NzbDrone.Core.Manga.Manga>>()), Times.Once());
         }
     }
 }

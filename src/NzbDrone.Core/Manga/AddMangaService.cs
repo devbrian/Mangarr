@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using FluentValidation;
-using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
@@ -15,7 +14,6 @@ using NzbDrone.Core.MetadataSource.MangaDex;
 using NzbDrone.Core.MetadataSource.MyAnimeList;
 using NzbDrone.Core.Organizer.Manga;
 using NzbDrone.Core.Parser.Manga;
-using NzbDrone.Core.Validation.Paths;
 
 namespace NzbDrone.Core.Manga
 {
@@ -370,7 +368,7 @@ namespace NzbDrone.Core.Manga
                 // then overwrite each other. Disambiguate the COMPUTED folder with the source
                 // id. A path the user supplied explicitly is never rewritten; AddMangaValidator
                 // (MangaPathValidator) rejects it instead.
-                var idLabel = GetIdLabel(newManga);
+                var idLabel = MangaPathCollision.IdLabel(newManga);
 
                 // If the id-tagged folder is taken as well, the path is left colliding and
                 // EnsurePathIsFree rejects the add.
@@ -435,41 +433,8 @@ namespace NzbDrone.Core.Manga
         {
             if (reservations.IsPathTaken(manga.Path))
             {
-                throw new ValidationException(new[]
-                {
-                    new ValidationFailure(nameof(Manga.Path), $"Path '{manga.Path}' is already configured for another manga", manga.Path)
-                    {
-                        ErrorCode = nameof(MangaPathValidator)
-                    }
-                });
+                throw new ValidationException(new[] { MangaPathCollision.Failure(manga.Path) });
             }
-        }
-
-        // "[MangaBakaId-123]" style label, matching the default MangaFolderFormat. Null when the
-        // manga carries no source id at all (the controller PostValidator forbids that on POST).
-        private static string GetIdLabel(Manga manga)
-        {
-            if (manga.MangaBakaId.HasValue)
-            {
-                return $"MangaBakaId-{manga.MangaBakaId.Value.ToString(CultureInfo.InvariantCulture)}";
-            }
-
-            if (manga.MangaDexId.HasValue)
-            {
-                return $"MangaDexId-{manga.MangaDexId.Value}";
-            }
-
-            if (manga.AniListId.HasValue)
-            {
-                return $"AniListId-{manga.AniListId.Value.ToString(CultureInfo.InvariantCulture)}";
-            }
-
-            if (manga.MalId.HasValue)
-            {
-                return $"MalId-{manga.MalId.Value.ToString(CultureInfo.InvariantCulture)}";
-            }
-
-            return null;
         }
 
         private static string GetIdSlugSuffix(Manga manga)

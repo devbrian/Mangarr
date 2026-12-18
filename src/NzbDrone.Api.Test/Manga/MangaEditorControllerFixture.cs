@@ -238,5 +238,122 @@ namespace NzbDrone.Api.Test.Manga
                     "RootFolderExistsValidator failure must short-circuit BEFORE the UpdateManga " +
                     "persistence call — otherwise T-13-03 mass-assignment closure is incomplete");
         }
+
+        private void GivenRootFolderMove(string root, List<NzbDrone.Core.Manga.Manga> mangaList)
+        {
+            Mocker.GetMock<IMangaService>()
+                .Setup(s => s.GetManga(It.IsAny<IEnumerable<int>>()))
+                .Returns(mangaList);
+
+            Mocker.GetMock<IRootFolderService>()
+                .Setup(s => s.All())
+                .Returns(new List<RootFolder> { new() { Id = 1, Path = root } });
+        }
+
+        [Test]
+        public void SaveAll_queues_the_bulk_move_with_the_paths_UpdateManga_resolved()
+        {
+            var root = @"C:\new".AsOsAgnostic();
+            var source = System.IO.Path.Combine(@"C:\old".AsOsAgnostic(), "Shaman");
+            var resolved = System.IO.Path.Combine(root, "Shaman [MangaBakaId-10651]");
+
+            GivenRootFolderMove(root, new List<NzbDrone.Core.Manga.Manga>
+            {
+                new() { Id = 1, Title = "Shaman", Path = source, Tags = new HashSet<int>() },
+            });
+
+            Mocker.GetMock<IMangaService>()
+                .Setup(s => s.UpdateManga(It.IsAny<List<NzbDrone.Core.Manga.Manga>>(), false))
+                .Returns<List<NzbDrone.Core.Manga.Manga>, bool>((m, _) =>
+                {
+                    m[0].Path = resolved;
+                    return m;
+                });
+
+            Subject.SaveAll(new MangaEditorResource { MangaIds = new List<int> { 1 }, RootFolderPath = root, MoveFiles = true });
+
+            Mocker.GetMock<NzbDrone.Core.Messaging.Commands.IManageCommandQueue>()
+                .Verify(
+                    q => q.Push(
+                        It.Is<NzbDrone.Core.Manga.Commands.BulkMoveMangaCommand>(c =>
+                            c.DestinationRootFolder == root &&
+                            c.Manga.Count == 1 &&
+                            c.Manga[0].SourcePath == source &&
+                            c.Manga[0].DestinationPath == resolved),
+                        It.IsAny<NzbDrone.Core.Messaging.Commands.CommandPriority>(),
+                        It.IsAny<NzbDrone.Core.Messaging.Commands.CommandTrigger>()),
+                    Times.Once);
+        }
+
+        [Test]
+        public void SaveAll_does_not_queue_a_move_when_UpdateManga_rejects_a_folder_collision()
+        {
+            var root = @"C:\new".AsOsAgnostic();
+
+            GivenRootFolderMove(root, new List<NzbDrone.Core.Manga.Manga>
+            {
+                new() { Id = 1, Title = "Shaman", Path = System.IO.Path.Combine(@"C:\old".AsOsAgnostic(), "Shaman"), Tags = new HashSet<int>() },
+            });
+
+            Mocker.GetMock<IMangaService>()
+                .Setup(s => s.UpdateManga(It.IsAny<List<NzbDrone.Core.Manga.Manga>>(), It.IsAny<bool>()))
+                .Throws(new ValidationException(new[] { MangaPathCollision.Failure(System.IO.Path.Combine(root, "Shaman")) }));
+
+            Assert.Throws<ValidationException>(() =>
+                Subject.SaveAll(new MangaEditorResource { MangaIds = new List<int> { 1 }, RootFolderPath = root, MoveFiles = true }));
+
+            Mocker.GetMock<NzbDrone.Core.Messaging.Commands.IManageCommandQueue>()
+                .Verify(
+                    q => q.Push(
+                        It.IsAny<NzbDrone.Core.Manga.Commands.BulkMoveMangaCommand>(),
+                        It.IsAny<NzbDrone.Core.Messaging.Commands.CommandPriority>(),
+                        It.IsAny<NzbDrone.Core.Messaging.Commands.CommandTrigger>()),
+                    Times.Never);
+        }
+
+        [Test]
+        public void SaveAll_restores_the_original_paths_when_queueing_the_move_fails()
+        {
+            var root = @"C:\new".AsOsAgnostic();
+            var source = System.IO.Path.Combine(@"C:\old".AsOsAgnostic(), "Shaman");
+            var resolved = System.IO.Path.Combine(root, "Shaman");
+
+            GivenRootFolderMove(root, new List<NzbDrone.Core.Manga.Manga>
+            {
+                new() { Id = 1, Title = "Shaman", Path = source, Tags = new HashSet<int>() },
+            });
+
+            var savedPaths = new List<(string Path, string RootFolderPath)>();
+
+            Mocker.GetMock<IMangaService>()
+                .Setup(s => s.UpdateManga(It.IsAny<List<NzbDrone.Core.Manga.Manga>>(), It.IsAny<bool>()))
+                .Returns<List<NzbDrone.Core.Manga.Manga>, bool>((m, _) =>
+                {
+                    // First call resolves the new path; the restore call must arrive with the
+                    // original path and no root folder (so the service does not recompute it).
+                    if (savedPaths.Count == 0)
+                    {
+                        m[0].Path = resolved;
+                    }
+
+                    savedPaths.Add((m[0].Path, m[0].RootFolderPath));
+                    return m;
+                });
+
+            Mocker.GetMock<NzbDrone.Core.Messaging.Commands.IManageCommandQueue>()
+                .Setup(q => q.Push(
+                    It.IsAny<NzbDrone.Core.Manga.Commands.BulkMoveMangaCommand>(),
+                    It.IsAny<NzbDrone.Core.Messaging.Commands.CommandPriority>(),
+                    It.IsAny<NzbDrone.Core.Messaging.Commands.CommandTrigger>()))
+                .Throws(new InvalidOperationException("queue unavailable"));
+
+            Assert.Throws<InvalidOperationException>(() =>
+                Subject.SaveAll(new MangaEditorResource { MangaIds = new List<int> { 1 }, RootFolderPath = root, MoveFiles = true }));
+
+            savedPaths.Should().HaveCount(2);
+            savedPaths[0].Path.Should().Be(resolved);
+            savedPaths[1].Path.Should().Be(source, "a move that was never queued must not leave the row pointing at the new folder");
+            savedPaths[1].RootFolderPath.Should().BeNull();
+        }
     }
 }
