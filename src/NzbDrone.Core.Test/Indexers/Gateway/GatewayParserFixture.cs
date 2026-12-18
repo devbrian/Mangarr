@@ -497,6 +497,39 @@ namespace NzbDrone.Core.Test.Indexers.Gateway
         }
 
         [Test]
+        public void external_links_round_trip_onto_releaseinfo()
+        {
+            var response = new GatewaySearchResponse
+            {
+                Releases = new List<GatewayRelease>
+                {
+                    new GatewayRelease
+                    {
+                        Guid = "comix.to:links:1",
+                        Title = "Shaman Chapter 1",
+                        SourceKey = "comix.to",
+                        DownloadHandle = "R6.token",
+                        PublishDate = DateTime.UtcNow,
+                        MangaTitle = "Shaman",
+                        ChapterNumber = 1m,
+                        Language = "en",
+                        ExternalLinks = new Dictionary<string, object>
+                        {
+                            { "mangaBaka", "5001" },
+                            { "anilist", "77" }
+                        }
+                    }
+                }
+            };
+
+            var release = Subject.ParseResponse(MakeResponse(response.ToJson())).Single();
+
+            var ids = NzbDrone.Core.Parser.Model.ReleaseSeriesIds.From(release);
+            ids.MangaBakaId.Should().Be(5001);
+            ids.AniListId.Should().Be(77);
+        }
+
+        [Test]
         public void ids_dict_round_trips_onto_releaseinfo_ids()
         {
             // RECON-04 / D-06 enabler: a release carrying a cross-source Ids dict

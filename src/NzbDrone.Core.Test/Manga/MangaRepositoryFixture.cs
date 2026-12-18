@@ -299,5 +299,27 @@ namespace NzbDrone.Core.Test.MangaTests
             found.Should().NotBeNull();
             found.Title.Should().Be("Attack on Titan");
         }
+
+        [Test]
+        public void FindByTitle_returns_null_instead_of_throwing_when_two_manga_share_a_clean_title()
+        {
+            Subject.Insert(BuildManga("Shaman", malId: 1));
+            var second = BuildManga("Shaman", malId: 2);
+            second.Path = "C:\\manga\\Shaman (2)";
+            Subject.Insert(second);
+
+            Subject.FindByTitle("shaman").Should().BeNull("a title shared by two manga is ambiguous, not an error");
+            Subject.FindAllByTitle("shaman").Should().HaveCount(2);
+        }
+
+        [Test]
+        public void FindAllByTitle_returns_the_single_match_and_empty_for_unknown_or_blank()
+        {
+            Subject.Insert(BuildManga("Naruto"));
+
+            Subject.FindAllByTitle("NARUTO").Should().ContainSingle();
+            Subject.FindAllByTitle("bleach").Should().BeEmpty();
+            Subject.FindAllByTitle(null).Should().BeEmpty();
+        }
     }
 }

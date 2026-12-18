@@ -114,7 +114,11 @@ namespace NzbDrone.Core.Indexers.Gateway
                     // (TryGuid/TryInt, never throw) lives in the synthesis service (T-40-05). A null
                     // dict stays null so the gate falls through to exact-title (D-06 ordering).
                     // Survives CleanupReleases the same way Source does (T-40-06).
-                    Ids = r.Ids
+                    Ids = r.Ids,
+
+                    // Series-level tracker IDs, passed through unchanged. ReleaseSeriesIds parses
+                    // them defensively when a release is matched to a library manga.
+                    ExternalLinks = r.ExternalLinks
                 });
             }
 

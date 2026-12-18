@@ -48,6 +48,11 @@ namespace NzbDrone.Core.Parser.Model
         // Indexer/IndexerId/Protocol/Priority).
         public Dictionary<string, object> Ids { get; set; }
 
+        // Series-level tracker IDs the gateway reports for the release's series (bare ID strings
+        // keyed mangaBaka / mangaDex / anilist / myAnimeList / …). Read through
+        // ReleaseSeriesIds to tell same-titled series apart. Null when the source has none.
+        public Dictionary<string, object> ExternalLinks { get; set; }
+
         public string Container { get; set; }
         public string Codec { get; set; }
         public string Resolution { get; set; }

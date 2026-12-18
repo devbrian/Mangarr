@@ -11,6 +11,7 @@ Parallel manga decision-engine pipeline per Phase 5 D-05 — sibling to the TV `
 | `IMakeMangaDownloadDecision.cs` | Orchestrator interface (Phase 6 dispatchers consume) |
 | `MangaDownloadDecision.cs` | DTO with `RemoteChapter` + `Rejections` |
 | `MangaDownloadDecisionMaker.cs` | IMakeMangaDownloadDecision impl — priority-grouped spec exec + CF augmentation |
+| (release → manga matching) | `MangaDownloadDecisionMaker` resolves each release with `IMangaParsingService.GetMangaByReleaseIds(report)` first and `GetManga(title)` second. A title match is dropped (rejected `UnknownSeries`) when `ReleaseSeriesIds.ConflictsWith(manga)` — the release names another series with the same title. `MangaSpecification` then rejects a release resolved to a manga other than the searched one. |
 | `MangaDownloadDecisionComparer.cs` | IComparer<MangaDownloadDecision> with D-08 ordering |
 | `Specifications/` | 15 auto-discovered specs (5 core + 1 language + 1 CF + 4 operational + 4 backfilled: DeletedChapterFile, Manga, SingleChapterSearchMatch, **UpgradeDisk**). `UpgradeDiskSpecification` (debug `rss-regrab-existing-chapter`, 2026-06-15) is the `Priority=Disk` decision-side peer of import-side `UpgradeSpecification` — rejects re-grabbing an already-imported chapter (`DiskUpgradesNotAllowed` / `DiskNotUpgrade`), closing the gap left by the Phase 5 D-04 quality-model drop. |
 

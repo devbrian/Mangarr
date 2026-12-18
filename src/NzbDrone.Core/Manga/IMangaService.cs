@@ -22,6 +22,10 @@ namespace NzbDrone.Core.Manga
         Manga FindByAniListId(int aniListId);
         Manga FindByMangaBakaId(int mangaBakaId);
         Manga FindByTitle(string title);
+
+        // Every manga whose CleanTitle equals the (already normalized) title. FindByTitle
+        // returns null when more than one manga shares it.
+        List<Manga> FindAllByTitle(string title);
         Manga FindByTitle(string title, int year);
         List<Manga> FindByTitleInexact(string title);
 

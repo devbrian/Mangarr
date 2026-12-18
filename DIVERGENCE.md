@@ -1795,4 +1795,20 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 
 **Not done:** no UNIQUE index on `TitleSlug`; manga that already share a folder are left as they are.
 
+## Release → manga matching by series IDs (2026-12-17)
+
+**Scope:** `Parser/Model/ReleaseSeriesIds.cs`, `Parser/Manga/MangaParsingService.cs`, `DecisionEngine/Manga/MangaDownloadDecisionMaker.cs`, `Manga/MangaRepository.cs`, `Manga/ChapterSynthesisService.cs`, `Indexers/Gateway/`.
+
+**Why the manga domain forces this:** Sonarr resolves a release to a series by title (`ParsingService.GetSeries`) and can rely on `CleanTitle` being unique in a library, so `SeriesRepository.FindByTitle` uses `SingleOrDefault`. Manga titles are not unique — a library can hold two unrelated series with the same title — so `SingleOrDefault` threw on every release for those titles and a title alone cannot say which series a chapter belongs to.
+
+| Area | Sonarr | Mangarr |
+|------|--------|---------|
+| `FindByTitle` with a shared title | throws (`SingleOrDefault`) | returns null; `FindAllByTitle` lists the candidates |
+| Release → series | title (scene mapping, alt titles, inexact); TVDB/IMDb id fallbacks for search results | series IDs first (`GetMangaByReleaseIds`: MangaBaka → MangaDex → AniList → MAL), title second |
+| Title match whose IDs name another series | n/a | dropped, rejected as `UnknownSeries` |
+| Title shared by several manga, release without IDs | n/a | unresolved (`UnknownSeries`); no alternate-title / inexact fall-through |
+| Search request | title / tvdbid per indexer caps | title `query` always, plus `ids` the gateway advertises |
+
+**Known limit:** a release from a source that reports no tracker IDs cannot be attributed to either of two same-titled manga and is not grabbed automatically.
+
 *Last updated: 2026-07-01 (quick-260701-e71 — appended the Stax section above for the NEW series-level on-disk Metadata output: the optional `IMetadata.WriteMangaMetadata(Manga)` method + `MetadataBase` no-op default (ComicInfo/CBZ-internal writers unaffected), the `StaxMetadata`/`StaxMetadataSettings` provider pair writing `stax.json` = `{ mangabakaId }` with D-02 self-heal + D-03 skip-when-no-id, and the single `RefreshMangaService` hook covering add + refresh. No DB migration (auto-seeded disabled row) + no frontend change (schema-driven Settings → Metadata). Reintroduces the Sonarr-canonical series-level shape R-14/Phase 30 deferred. All previous trailers preserved verbatim above per historical-accuracy contract.)*

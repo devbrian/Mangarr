@@ -471,5 +471,81 @@ namespace NzbDrone.Core.Test.MangaParserTests
                 "Strategy 0's raw-title exact match must short-circuit before the truncating re-parse " +
                 "reaches the alt-title lookup");
         }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // Same-titled series: release → manga by series IDs, and ambiguous titles.
+        // ─────────────────────────────────────────────────────────────────────
+
+        private static NzbDrone.Core.Parser.Model.ReleaseInfo ReleaseWithLinks(params (string Key, object Value)[] links)
+        {
+            var map = new Dictionary<string, object>();
+            foreach (var (key, value) in links)
+            {
+                map[key] = value;
+            }
+
+            return new NzbDrone.Core.Parser.Model.ReleaseInfo { Title = "Shaman - Chapter 1 [en]", ExternalLinks = map };
+        }
+
+        [Test]
+        public void GetMangaByReleaseIds_resolves_by_mangabaka_id()
+        {
+            var shaman = new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman", MangaBakaId = 5001 };
+
+            Mocker.GetMock<IMangaService>().Setup(s => s.FindByMangaBakaId(5001)).Returns(shaman);
+
+            Subject.GetMangaByReleaseIds(ReleaseWithLinks(("mangaBaka", "5001"))).Should().BeSameAs(shaman);
+        }
+
+        [Test]
+        public void GetMangaByReleaseIds_falls_back_to_the_next_id_kind()
+        {
+            var shaman = new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman", AniListId = 77 };
+
+            Mocker.GetMock<IMangaService>().Setup(s => s.FindByAniListId(77)).Returns(shaman);
+
+            Subject.GetMangaByReleaseIds(ReleaseWithLinks(("mangaBaka", "9999"), ("anilist", "77"))).Should().BeSameAs(shaman);
+        }
+
+        [Test]
+        public void GetMangaByReleaseIds_rejects_a_hit_that_disagrees_on_a_stronger_id()
+        {
+            // The AniList id matches, but the release's MangaBaka id is a different series than
+            // the library manga's — sources link same-titled series to one AniList entry.
+            var shaman = new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman", MangaBakaId = 5001, AniListId = 77 };
+
+            Mocker.GetMock<IMangaService>().Setup(s => s.FindByAniListId(77)).Returns(shaman);
+
+            Subject.GetMangaByReleaseIds(ReleaseWithLinks(("mangaBaka", "9999"), ("anilist", "77"))).Should().BeNull();
+        }
+
+        [Test]
+        public void GetMangaByReleaseIds_returns_null_without_ids_or_library_match()
+        {
+            Subject.GetMangaByReleaseIds(new NzbDrone.Core.Parser.Model.ReleaseInfo { Title = "Shaman - Chapter 1" }).Should().BeNull();
+            Subject.GetMangaByReleaseIds(ReleaseWithLinks(("mangaBaka", "5001"))).Should().BeNull();
+            Subject.GetMangaByReleaseIds(null).Should().BeNull();
+        }
+
+        [Test]
+        public void GetManga_returns_null_when_the_title_is_shared_by_several_manga()
+        {
+            Mocker.GetMock<IMangaService>()
+                .Setup(s => s.FindAllByTitle("shaman"))
+                .Returns(new List<NzbDrone.Core.Manga.Manga>
+                {
+                    new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman" },
+                    new NzbDrone.Core.Manga.Manga { Id = 2703, Title = "Shaman" }
+                });
+
+            // A third manga lists the title as an alternate title — it must NOT win by default.
+            Mocker.GetMock<IMangaService>()
+                .Setup(s => s.FindByAlternativeTitle(It.IsAny<string>()))
+                .Returns(new NzbDrone.Core.Manga.Manga { Id = 1, Title = "Another" });
+
+            Subject.GetManga("Shaman - Chapter 1 [en]").Should().BeNull();
+
+            Mocker.GetMock<IMangaService>().Verify(s => s.FindByAlternativeTitle(It.IsAny<string>()), Times.Never());
+        }
     }
 }

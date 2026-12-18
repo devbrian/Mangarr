@@ -17,6 +17,10 @@ namespace NzbDrone.Core.Manga
     {
         bool MangaPathExists(string path);
         Manga FindByTitle(string cleanTitle);
+
+        // Every manga whose CleanTitle equals the input. FindByTitle returns null when this
+        // holds more than one row (ambiguous title).
+        List<Manga> FindAllByTitle(string cleanTitle);
         Manga FindByTitle(string cleanTitle, int year);
         List<Manga> FindByTitleInexact(string cleanTitle);
 

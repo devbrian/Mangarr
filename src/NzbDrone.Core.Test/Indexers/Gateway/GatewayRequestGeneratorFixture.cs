@@ -310,5 +310,33 @@ namespace NzbDrone.Core.Test.Indexers.Gateway
             chain.GetAllTiers().SelectMany(t => t).Should().BeEmpty(
                 "no recent-capable source means the recent chain must be empty (not an unscoped /recent poll)");
         }
+
+        [Test]
+        public void search_request_sends_the_series_ids_the_gateway_advertises()
+        {
+            // caps.json advertises mangadexId only — anilistId / malId must not be sent.
+            var manga = MangaWithTitle("Shaman");
+            manga.MangaDexId = System.Guid.Parse("fb716acf-4257-4613-bf30-32d7c32dc199");
+            manga.AniListId = 77;
+            manga.MalId = 88;
+
+            var request = Subject.GetSearchRequests(new MangaSearchCriteria { Manga = manga }).GetAllTiers().First().First();
+            var body = BodyOf(request);
+
+            body.Query.Should().Be("Shaman", "query is still sent for sources without ID search");
+            body.Ids.Should().ContainKey("mangadexId").WhoseValue.ToString().Should().Be("fb716acf-4257-4613-bf30-32d7c32dc199");
+            body.Ids.Should().HaveCount(1);
+        }
+
+        [Test]
+        public void search_request_omits_ids_when_the_manga_has_none_the_gateway_supports()
+        {
+            var manga = MangaWithTitle("Shaman");
+            manga.AniListId = 77;
+
+            var request = Subject.GetSearchRequests(new MangaSearchCriteria { Manga = manga }).GetAllTiers().First().First();
+
+            BodyOf(request).Ids.Should().BeNull();
+        }
     }
 }

@@ -441,5 +441,68 @@ namespace NzbDrone.Core.Test.DecisionEngineTests.Manga
             // resurrection trips the test.
             specTypes.Should().NotBeNull("manga decision-engine spec set must exist");
         }
+
+        // ─────────────────────────────────────────────────────────────────────
+        // Same-titled series: series IDs decide which manga a release belongs to.
+        // ─────────────────────────────────────────────────────────────────────
+
+        [Test]
+        public void release_series_ids_win_over_the_title_match()
+        {
+            var byIds = new NzbDrone.Core.Manga.Manga { Id = 2703, Title = "Shaman", MangaBakaId = 5002 };
+            var byTitle = new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman", MangaBakaId = 5001 };
+            var release = new ReleaseInfo
+            {
+                Title = "Shaman - Chapter 1 [en]",
+                ExternalLinks = new Dictionary<string, object> { { "mangaBaka", "5002" } }
+            };
+
+            _parsingService.Setup(p => p.GetMangaByReleaseIds(release)).Returns(byIds);
+            _parsingService.Setup(p => p.GetManga(It.IsAny<string>())).Returns(byTitle);
+
+            _maker.GetRssDecision(new List<ReleaseInfo> { release });
+
+            _parsingService.Verify(p => p.Map(It.IsAny<ParsedChapterInfo>(), byIds, It.IsAny<IList<Chapter>>()), Times.Once());
+            _parsingService.Verify(p => p.GetManga(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void title_match_is_dropped_when_release_ids_name_a_different_series()
+        {
+            // Only one "Shaman" is in the library, but the release belongs to the OTHER series
+            // with that title (different MangaBaka id) — it must not be attributed by title.
+            var byTitle = new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman", MangaBakaId = 5001 };
+            var release = new ReleaseInfo
+            {
+                Title = "Shaman - Chapter 1 [en]",
+                ExternalLinks = new Dictionary<string, object> { { "mangaBaka", "5002" } }
+            };
+
+            _parsingService.Setup(p => p.GetManga(It.IsAny<string>())).Returns(byTitle);
+
+            var decisions = _maker.GetRssDecision(new List<ReleaseInfo> { release });
+
+            decisions.Should().ContainSingle();
+            decisions[0].Approved.Should().BeFalse();
+            decisions[0].Rejections.Should().Contain(r => r.Reason == DownloadRejectionReason.UnknownSeries);
+            _parsingService.Verify(p => p.Map(It.IsAny<ParsedChapterInfo>(), byTitle, It.IsAny<IList<Chapter>>()), Times.Never());
+        }
+
+        [Test]
+        public void title_match_is_kept_when_release_ids_are_of_a_kind_the_manga_does_not_have()
+        {
+            var byTitle = new NzbDrone.Core.Manga.Manga { Id = 864, Title = "Shaman", MangaBakaId = 5001 };
+            var release = new ReleaseInfo
+            {
+                Title = "Shaman - Chapter 1 [en]",
+                ExternalLinks = new Dictionary<string, object> { { "anilist", "77" } }
+            };
+
+            _parsingService.Setup(p => p.GetManga(It.IsAny<string>())).Returns(byTitle);
+
+            _maker.GetRssDecision(new List<ReleaseInfo> { release });
+
+            _parsingService.Verify(p => p.Map(It.IsAny<ParsedChapterInfo>(), byTitle, It.IsAny<IList<Chapter>>()), Times.Once());
+        }
     }
 }

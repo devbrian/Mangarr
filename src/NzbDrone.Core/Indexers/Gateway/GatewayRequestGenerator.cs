@@ -144,9 +144,11 @@ namespace NzbDrone.Core.Indexers.Gateway
                 body.Chapter = chapter;
             }
 
-            // IN-01 (deferred): manga-ID-targeted search (GatewaySearchRequest.Ids) and Volume are
-            // intentionally NOT populated yet — searches are query-string-only for Phase 37. The DTO
-            // fields exist for the deferred ID-search idea; do not remove them.
+            // Manga-ID-targeted search: send each tracker ID the gateway advertises so an
+            // ID-capable source fetches exactly this series instead of every series sharing the
+            // title. `query` is still sent — sources without ID search fall back to it.
+            // Volume stays unpopulated (IN-01, deferred).
+            body.Ids = BuildIds(criteria?.Manga);
 
             // Empty sources[] means "all enabled+searchable" per the contract — omit it.
             if (body.Sources.Count == 0)
@@ -242,6 +244,34 @@ namespace NzbDrone.Core.Indexers.Gateway
 
             // Every selected source is disabled/incapable — signal short-circuit.
             return effective.Count == 0 ? null : effective;
+        }
+
+        // Null (omitted from the wire) when the manga has no ID the gateway advertises.
+        private Dictionary<string, object> BuildIds(NzbDrone.Core.Manga.Manga manga)
+        {
+            if (manga == null)
+            {
+                return null;
+            }
+
+            var ids = new Dictionary<string, object>();
+
+            if (manga.MangaDexId.HasValue && SupportsParam("mangadexId"))
+            {
+                ids["mangadexId"] = manga.MangaDexId.Value.ToString();
+            }
+
+            if (manga.AniListId.HasValue && SupportsParam("anilistId"))
+            {
+                ids["anilistId"] = manga.AniListId.Value;
+            }
+
+            if (manga.MalId.HasValue && SupportsParam("malId"))
+            {
+                ids["malId"] = manga.MalId.Value;
+            }
+
+            return ids.Count == 0 ? null : ids;
         }
 
         private bool SupportsParam(string param)

@@ -35,7 +35,25 @@ namespace NzbDrone.Core.Manga
 
             cleanTitle = cleanTitle.ToLowerInvariant();
 
-            return Query(m => m.CleanTitle == cleanTitle).SingleOrDefault();
+            // Two manga can share a clean title. That is ambiguous, not an error: return null
+            // (same posture as FindByAlternativeTitle) so the caller treats the title as
+            // unresolved instead of failing the whole release with "Sequence contains more than
+            // one element". Callers that need the candidates use FindAllByTitle.
+            var candidates = Query(m => m.CleanTitle == cleanTitle).Take(2).ToList();
+
+            return candidates.Count == 1 ? candidates[0] : null;
+        }
+
+        public List<Manga> FindAllByTitle(string cleanTitle)
+        {
+            if (string.IsNullOrWhiteSpace(cleanTitle))
+            {
+                return new List<Manga>();
+            }
+
+            cleanTitle = cleanTitle.ToLowerInvariant();
+
+            return Query(m => m.CleanTitle == cleanTitle);
         }
 
         public Manga FindByTitle(string cleanTitle, int year)
@@ -52,7 +70,9 @@ namespace NzbDrone.Core.Manga
 
             cleanTitle = cleanTitle.ToLowerInvariant();
 
-            return Query(m => m.CleanTitle == cleanTitle && m.PublicationYear == year).SingleOrDefault();
+            var candidates = Query(m => m.CleanTitle == cleanTitle && m.PublicationYear == year).Take(2).ToList();
+
+            return candidates.Count == 1 ? candidates[0] : null;
         }
 
         public Manga FindByAlternativeTitle(string normalizedTitle)
