@@ -78,7 +78,10 @@ namespace NzbDrone.Core.Manga
                 throw new ArgumentNullException(nameof(newManga));
             }
 
-            PrepareForAdd(newManga, LoadReservations());
+            var reservations = LoadReservations();
+
+            PrepareForAdd(newManga, reservations);
+            EnsurePathIsFree(newManga, reservations);
 
             // 5. Persist + publish (MangaService.AddManga publishes MangaAddedEvent).
             var added = _mangaService.AddManga(newManga);
@@ -205,6 +208,10 @@ namespace NzbDrone.Core.Manga
                         _logger.Trace("MangaBaka ID {0} was already added from another import list, not adding manga {1} again", m.MangaBakaId, m.Title);
                         continue;
                     }
+
+                    // After the duplicate-id skips above, so a repeated entry for the SAME manga
+                    // is dropped quietly instead of failing on the path its first copy reserved.
+                    EnsurePathIsFree(m, reservations);
 
                     mangaToAdd.Add(m);
                     reservations.Reserve(m);
@@ -365,8 +372,8 @@ namespace NzbDrone.Core.Manga
                 // (MangaPathValidator) rejects it instead.
                 var idLabel = GetIdLabel(newManga);
 
-                // If the id-tagged folder is taken as well, the path is left colliding and the
-                // reservation check after validation rejects the add.
+                // If the id-tagged folder is taken as well, the path is left colliding and
+                // EnsurePathIsFree rejects the add.
                 if (idLabel != null && reservations.IsPathTaken(newManga.Path))
                 {
                     var uniquePath = Path.Combine(newManga.RootFolderPath, $"{folderName} [{idLabel}]");
@@ -417,22 +424,25 @@ namespace NzbDrone.Core.Manga
                 throw new ValidationException(validationResult.Errors);
             }
 
-            // MangaPathValidator only sees persisted manga. The reservations also hold the
-            // earlier items of the current bulk batch, so a later item that ends up on a folder
-            // one of them already took — an explicit path, or a computed folder whose id-tagged
-            // fallback is taken too — is rejected here with the validator's own message.
-            if (reservations.IsPathTaken(newManga.Path))
+            return primaryManga;
+        }
+
+        // MangaPathValidator only sees persisted manga. The reservations also hold the earlier
+        // items of the current bulk batch, so a manga that ends up on a folder one of them already
+        // took — an explicit path, or a computed folder whose id-tagged fallback is taken too — is
+        // rejected here with the validator's own message.
+        private static void EnsurePathIsFree(Manga manga, AddReservations reservations)
+        {
+            if (reservations.IsPathTaken(manga.Path))
             {
                 throw new ValidationException(new[]
                 {
-                    new ValidationFailure(nameof(Manga.Path), $"Path '{newManga.Path}' is already configured for another manga", newManga.Path)
+                    new ValidationFailure(nameof(Manga.Path), $"Path '{manga.Path}' is already configured for another manga", manga.Path)
                     {
                         ErrorCode = nameof(MangaPathValidator)
                     }
                 });
             }
-
-            return primaryManga;
         }
 
         // "[MangaBakaId-123]" style label, matching the default MangaFolderFormat. Null when the

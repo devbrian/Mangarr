@@ -724,6 +724,36 @@ namespace NzbDrone.Core.Test.MangaTests
                 Path.Combine(root, "Test Manga [MangaBakaId-222]"));
         }
 
+        [Test]
+        public void Bulk_add_skips_a_repeated_entry_without_failing_the_batch()
+        {
+            // The same manga listed twice with the same explicit path is a duplicate to skip,
+            // not a folder collision: with ignoreErrors=false it must not abort the batch.
+            var root = @"C:\manga".AsOsAgnostic();
+            var explicitPath = Path.Combine(root, "Shared");
+            var mangaDexId = Guid.NewGuid();
+            GivenLibrary();
+
+            List<Manga.Manga> persisted = null;
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.AddManga(It.IsAny<List<Manga.Manga>>()))
+                  .Returns<List<Manga.Manga>>(m =>
+                  {
+                      persisted = m;
+                      return m;
+                  });
+
+            Subject.AddManga(
+                new List<Manga.Manga>
+                {
+                    new Manga.Manga { MangaDexId = mangaDexId, MangaBakaId = 111, Title = "Test Manga", RootFolderPath = root, Path = explicitPath },
+                    new Manga.Manga { MangaDexId = mangaDexId, MangaBakaId = 111, Title = "Test Manga", RootFolderPath = root, Path = explicitPath }
+                },
+                ignoreErrors: false);
+
+            persisted.Should().ContainSingle();
+        }
+
         // ---- Stub providers ----
 
         private class StubMangaDexProvider : MangaDexMetadataSource
