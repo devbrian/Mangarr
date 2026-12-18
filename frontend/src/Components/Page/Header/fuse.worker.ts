@@ -16,7 +16,10 @@ const fuseOptions = {
   minMatchCharLength: 1,
   keys: [
     'title',
-    'alternateTitles.title',
+    // Alternate titles are plain string arrays on the manga resource: the
+    // metadata-sourced set and the user-entered set.
+    'alternativeTitles',
+    'userAlternativeTitles',
     'mangaDexId',
     'aniListId',
     'malId',

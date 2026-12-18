@@ -17,6 +17,7 @@ import styles from './MangaSearchResult.css';
 interface Match {
   key: string;
   refIndex: number;
+  value?: string;
 }
 
 interface MangaSearchResultProps extends SuggestedManga {
@@ -24,22 +25,18 @@ interface MangaSearchResultProps extends SuggestedManga {
 }
 
 function MangaSearchResult(props: MangaSearchResultProps) {
-  const {
-    match,
-    title,
-    images,
-    alternateTitles = [],
-    mangaDexId,
-    aniListId,
-    malId,
-    tags,
-  } = props;
+  const { match, title, images, mangaDexId, aniListId, malId, tags } = props;
 
-  let alternateTitle = null;
+  let alternateTitle: string | null = null;
   let tag: Tag | null = null;
 
-  if (match.key === 'alternateTitles.title') {
-    alternateTitle = alternateTitles[match.refIndex];
+  if (
+    match.key === 'alternativeTitles' ||
+    match.key === 'userAlternativeTitles'
+  ) {
+    // Fuse reports the matched array element as `value`. Show it so it is clear
+    // why a manga whose title does not contain the query was suggested.
+    alternateTitle = match.value ?? null;
   } else if (match.key === 'tags.label') {
     tag = tags[match.refIndex];
   }
@@ -59,7 +56,7 @@ function MangaSearchResult(props: MangaSearchResultProps) {
         <div className={styles.title}>{title}</div>
 
         {alternateTitle ? (
-          <div className={styles.alternateTitle}>{alternateTitle.title}</div>
+          <div className={styles.alternateTitle}>{alternateTitle}</div>
         ) : null}
 
         {match.key === 'mangaDexId' && mangaDexId ? (

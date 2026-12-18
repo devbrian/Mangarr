@@ -137,7 +137,7 @@ interface Manga extends ModelBase {
   userAlternativeTitles?: string[];
   // quick-260623-imh — metadata-sourced alt titles, READ-ONLY (refresh-owned). Mirrors
   // MangaResource.AlternativeTitles; feeds the details-page alternate-titles hover Popover.
-  // Distinct from `alternateTitles` below (still consumed by the global header-search).
+  // Also searched by the global header search, together with userAlternativeTitles.
   alternativeTitles?: string[];
   ratings?: Ratings;
   alternateTitles?: AlternateTitle[];

@@ -44,6 +44,7 @@ const ADD_NEW_TYPE = 'addNew';
 interface Match {
   key: string;
   refIndex: number;
+  value?: string;
 }
 
 interface AddNewMangaSuggestion {
@@ -57,7 +58,8 @@ export interface SuggestedManga
     | 'title'
     | 'sortTitle'
     | 'images'
-    | 'alternateTitles'
+    | 'alternativeTitles'
+    | 'userAlternativeTitles'
     | 'mangaDexId'
     | 'aniListId'
     | 'malId'
@@ -94,7 +96,8 @@ function useMangaSuggestions(tagList: Tag[]) {
         titleSlug,
         sortTitle,
         images,
-        alternateTitles = [],
+        alternativeTitles = [],
+        userAlternativeTitles = [],
         mangaDexId,
         aniListId,
         malId,
@@ -112,7 +115,8 @@ function useMangaSuggestions(tagList: Tag[]) {
           titleSlug,
           sortTitle,
           images,
-          alternateTitles,
+          alternativeTitles,
+          userAlternativeTitles,
           mangaDexId,
           aniListId,
           malId,
