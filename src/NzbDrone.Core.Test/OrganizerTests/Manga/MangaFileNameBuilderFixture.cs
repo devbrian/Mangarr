@@ -192,6 +192,57 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
             folder.Should().Be(_manga.Title);
         }
 
+        [TestCase("Frieren: Beyond Journey's End", "Frieren Beyond Journeys End")]
+        [TestCase("Spy & Family", "Spy and Family")]
+        [TestCase("Fate/Zero", "Fate Zero")]
+        [TestCase("Pokémon (Special)", "Pokemon Special")]
+        [TestCase("Solo Leveling", "Solo Leveling")]
+        public void GetMangaFolder_resolves_Manga_CleanTitle_token(string title, string expected)
+        {
+            _namingConfig.MangaFolderFormat = "{Manga CleanTitle}";
+            _manga.Title = title;
+
+            Subject.GetMangaFolder(_manga).Should().Be(expected);
+        }
+
+        [TestCase("Solo Leveling", "S")]
+        [TestCase("The Promised Neverland", "P")]
+        [TestCase("élite", "E")]
+        [TestCase("20th Century Boys", "2")]
+        [TestCase("\"Oshi no Ko\"", "O")]
+        [TestCase("...", "_")]
+        public void GetMangaFolder_resolves_Manga_TitleFirstCharacter_token(string title, string expected)
+        {
+            _namingConfig.MangaFolderFormat = "{Manga TitleFirstCharacter}";
+            _manga.Title = title;
+
+            Subject.GetMangaFolder(_manga).Should().Be(expected);
+        }
+
+        [Test]
+        public void Resolves_Chapter_CleanTitle_token()
+        {
+            _namingConfig.StandardChapterFormat = "{Chapter CleanTitle}";
+            var chapters = SingleChapter(1);
+            chapters[0].Title = "What's Next? (Part 1)";
+
+            var name = Subject.BuildFileName(chapters, _manga);
+
+            name.Should().Be("Whats Next Part 1");
+        }
+
+        [Test]
+        public void CleanTitle_tokens_render_empty_when_title_is_missing()
+        {
+            _namingConfig.StandardChapterFormat = "{Manga.Title}{ - Chapter CleanTitle}";
+            var chapters = SingleChapter(1);
+            chapters[0].Title = null;
+
+            var name = Subject.BuildFileName(chapters, _manga);
+
+            name.Should().Be("Solo Leveling");
+        }
+
         [Test]
         public void Resolves_ScanlationGroup_token_from_release()
         {

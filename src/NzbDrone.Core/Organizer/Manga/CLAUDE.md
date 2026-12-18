@@ -26,6 +26,7 @@ This is a NEW manga-side directory. Mangarr's `FileNameBuilder` handles `{Series
 - Plus per user direction 2026-05-03: `{Manga.MangaDexId}` (Guid), `{Manga.AniListId}` (int), padding control on chapter number, `{Source}`
 - `{Manga.MangaBakaId}` (int) — the only id token guaranteed to resolve for MangaBaka-added titles, which may carry no MangaDex/MAL/AniList cross-link
 - The four id tokens also resolve in their bare spelling (`{MangaDexId}`, `{MalId}`, `{AniListId}`, `{MangaBakaId}`) — that is the form the UI token picker (`MangaNamingModal.tsx`) inserts
+- `{Manga CleanTitle}`, `{Chapter CleanTitle}`, `{Manga TitleFirstCharacter}` — Sonarr `FileNameBuilder.CleanTitle` / `TitleFirstCharacter` semantics, re-ported into `MangaFileNameBuilder` (the UI picker always offered them, but the handlers were lost when the TV `FileNameBuilder` was deleted in Phase 15). `TitleFirstCharacter` skips a leading The/A/An
 - NOT in v1: `{Chapter.AbsoluteNumber}`, `{Chapter.Volume}`, `{Chapter.Type}`
 
 Note: `Manga.MangaDexId` is `Guid?` (singular), `Manga.MalId` is `int?` (singular), `Manga.AniListId` is `int?` (singular) per Phase 2 D-09. NOT collections.
