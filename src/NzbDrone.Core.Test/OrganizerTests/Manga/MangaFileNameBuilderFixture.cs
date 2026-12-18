@@ -142,6 +142,57 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
         }
 
         [Test]
+        public void Resolves_Manga_MangaBakaId_token()
+        {
+            _namingConfig.StandardChapterFormat = "{Manga.MangaBakaId}";
+            _manga.MangaBakaId = 4321;
+
+            var name = Subject.BuildFileName(SingleChapter(1), _manga);
+
+            name.Should().Be("4321");
+        }
+
+        // The naming-token picker inserts the bare spellings, so they must resolve too.
+        [TestCase("{MangaDexId}", "d8a959f7-1111-2222-3333-444455556666")]
+        [TestCase("{MalId}", "12345")]
+        [TestCase("{AniListId}", "67890")]
+        [TestCase("{MangaBakaId}", "4321")]
+        public void Resolves_bare_id_tokens(string format, string expected)
+        {
+            _namingConfig.StandardChapterFormat = format;
+            _manga.MangaDexId = Guid.Parse("d8a959f7-1111-2222-3333-444455556666");
+            _manga.MalId = 12345;
+            _manga.AniListId = 67890;
+            _manga.MangaBakaId = 4321;
+
+            var name = Subject.BuildFileName(SingleChapter(1), _manga);
+
+            name.Should().Be(expected);
+        }
+
+        [Test]
+        public void GetMangaFolder_resolves_MangaBakaId_token()
+        {
+            _namingConfig.MangaFolderFormat = "{Manga.Title} [mangabaka-{MangaBakaId}]";
+            _manga.MangaBakaId = 4321;
+
+            var folder = Subject.GetMangaFolder(_manga);
+
+            folder.Should().Be($"{_manga.Title} [mangabaka-4321]");
+        }
+
+        [Test]
+        public void GetMangaFolder_drops_MangaBakaId_token_when_id_is_missing()
+        {
+            _namingConfig.MangaFolderFormat = "{Manga.Title}{ [MangaBakaId]}";
+            _manga.MangaBakaId = null;
+
+            var folder = Subject.GetMangaFolder(_manga);
+
+            folder.Should().Be(_manga.Title);
+        }
+
+        [Test]
         public void Resolves_ScanlationGroup_token_from_release()
         {
             _namingConfig.StandardChapterFormat = "[{ScanlationGroup}]";

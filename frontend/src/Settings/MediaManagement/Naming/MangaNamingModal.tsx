@@ -120,6 +120,7 @@ const mangaIdTokens = [
   { token: '{MangaDexId}', example: 'a1c7c817' },
   { token: '{AniListId}', example: '30002' },
   { token: '{MalId}', example: '2' },
+  { token: '{MangaBakaId}', example: '1668' },
 ];
 
 const chapterTokens = [

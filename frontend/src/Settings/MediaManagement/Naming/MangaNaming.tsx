@@ -119,6 +119,7 @@ function substituteSampleTokens(format: string): string {
     [/\{MangaDexId\}/g, 'a1c7c817'],
     [/\{AniListId\}/g, '30002'],
     [/\{MalId\}/g, '2'],
+    [/\{MangaBakaId\}/g, '1668'],
     [/\{Chapter[ .]Number:0000\}/g, '0132'],
     [/\{Chapter[ .]Number:000\}/g, '132'],
     [/\{Chapter[ .]Number:00\}/g, '132'],

@@ -200,14 +200,26 @@ namespace NzbDrone.Core.Organizer.Manga
                 case "manga.title":
                     return manga?.Title;
 
+                // The bare `{MangaDexId}` / `{MalId}` / `{AniListId}` / `{MangaBakaId}` spellings are
+                // what the naming-token picker (MangaNamingModal.tsx) inserts, so they must resolve
+                // alongside the `{Manga.XxxId}` forms.
                 case "manga.mangadexid":
+                case "mangadexid":
                     return manga?.MangaDexId?.ToString();
 
                 case "manga.malid":
+                case "malid":
                     return manga?.MalId?.ToString(CultureInfo.InvariantCulture);
 
                 case "manga.anilistid":
+                case "anilistid":
                     return manga?.AniListId?.ToString(CultureInfo.InvariantCulture);
+
+                case "manga.mangabakaid":
+                case "mangabakaid":
+                    // MangaBaka-added titles may carry no MangaDex/MAL/AniList cross-link, so this
+                    // is the only id token guaranteed to resolve for them.
+                    return manga?.MangaBakaId?.ToString(CultureInfo.InvariantCulture);
 
                 case "chapter.number":
                     return FormatChapterNumber(chapters?.FirstOrDefault()?.ChapterNumber, formatSpec);
