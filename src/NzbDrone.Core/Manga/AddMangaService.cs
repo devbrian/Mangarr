@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using FluentValidation;
 using NLog;
+using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.AniList;
@@ -74,7 +76,7 @@ namespace NzbDrone.Core.Manga
                 throw new ArgumentNullException(nameof(newManga));
             }
 
-            PrepareForAdd(newManga);
+            PrepareForAdd(newManga, LoadReservations());
 
             // 5. Persist + publish (MangaService.AddManga publishes MangaAddedEvent).
             var added = _mangaService.AddManga(newManga);
@@ -127,6 +129,10 @@ namespace NzbDrone.Core.Manga
                 .Where(m => m.MangaBakaId.HasValue)
                 .Select(m => m.MangaBakaId.Value));
 
+            // Slugs and folders already taken — by the library and by earlier items of this batch —
+            // so two same-titled manga in one import never share a URL slug or a folder.
+            var reservations = LoadReservations();
+
             foreach (var m in newManga)
             {
                 if (string.IsNullOrWhiteSpace(m.Path))
@@ -140,7 +146,7 @@ namespace NzbDrone.Core.Manga
 
                 try
                 {
-                    PrepareForAdd(m);
+                    PrepareForAdd(m, reservations);
                     m.Added = added;
 
                     // Mirror Tv/AddSeriesService.cs:79-89 — drop already-existing primary IDs
@@ -199,6 +205,7 @@ namespace NzbDrone.Core.Manga
                     }
 
                     mangaToAdd.Add(m);
+                    reservations.Reserve(m);
                 }
                 catch (ValidationException ex)
                 {
@@ -230,7 +237,7 @@ namespace NzbDrone.Core.Manga
         // ChapterFile post-import (Phase 16.1 D-04 — Sonarr-canonical pattern). Returning
         // Manga only (was a (Manga, List<Chapter>) tuple pre-Phase-16) keeps the call site
         // honest about what we use.
-        private Manga PrepareForAdd(Manga newManga)
+        private Manga PrepareForAdd(Manga newManga, AddReservations reservations)
         {
             // 1. Reject duplicates by any populated cross-source ID.
             if (newManga.MangaDexId.HasValue && _mangaService.FindByMangaDexId(newManga.MangaDexId.Value) != null)
@@ -348,6 +355,21 @@ namespace NzbDrone.Core.Manga
             {
                 var folderName = _fileNameBuilder.GetMangaFolder(newManga);
                 newManga.Path = Path.Combine(newManga.RootFolderPath, folderName);
+
+                // Different manga routinely share a title, so a title-only folder format can
+                // resolve to a folder another manga already owns — their chapter files would
+                // then overwrite each other. Disambiguate the COMPUTED folder with the source
+                // id. A path the user supplied explicitly is never rewritten; AddMangaValidator
+                // (MangaPathValidator) rejects it instead.
+                var idLabel = GetIdLabel(newManga);
+
+                if (idLabel != null && reservations.IsPathTaken(newManga.Path))
+                {
+                    var uniquePath = Path.Combine(newManga.RootFolderPath, $"{folderName} [{idLabel}]");
+
+                    _logger.Info("Folder '{0}' is already used by another manga; using '{1}' for {2}", newManga.Path, uniquePath, newManga.Title);
+                    newManga.Path = uniquePath;
+                }
             }
 
             // 4. Compute clean/sort titles via the single normalizer (D-05).
@@ -360,7 +382,11 @@ namespace NzbDrone.Core.Manga
             // it locally via StringExtensions.ToUrlSlug() — the same extension Mangarr ships.
             // Frontend /manga/:titleSlug route at MangaDetailsPage.tsx:28-31 + the
             // MangaIndexOverview link at line 114 require this end-to-end.
-            newManga.TitleSlug = newManga.Title.ToUrlSlug();
+            //
+            // The slug is the /manga/:titleSlug route key, so it must be unique. A slug another
+            // manga already holds (same title) or an empty one (a title with no Latin letters or
+            // digits) gets the source id appended.
+            newManga.TitleSlug = reservations.MakeUniqueSlug(newManga.Title.ToUrlSlug(), GetIdSlugSuffix(newManga));
             newManga.Added = DateTime.UtcNow;
 
             // Phase 8 audit gap-05 (AddSeriesService-vs-AddMangaService.md): mirror
@@ -385,6 +411,115 @@ namespace NzbDrone.Core.Manga
             }
 
             return primaryManga;
+        }
+
+        // "[MangaBakaId-123]" style label, matching the default MangaFolderFormat. Null when the
+        // manga carries no source id at all (the controller PostValidator forbids that on POST).
+        private static string GetIdLabel(Manga manga)
+        {
+            if (manga.MangaBakaId.HasValue)
+            {
+                return $"MangaBakaId-{manga.MangaBakaId.Value.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            if (manga.MangaDexId.HasValue)
+            {
+                return $"MangaDexId-{manga.MangaDexId.Value}";
+            }
+
+            if (manga.AniListId.HasValue)
+            {
+                return $"AniListId-{manga.AniListId.Value.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            if (manga.MalId.HasValue)
+            {
+                return $"MalId-{manga.MalId.Value.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            return null;
+        }
+
+        private static string GetIdSlugSuffix(Manga manga)
+        {
+            if (manga.MangaBakaId.HasValue)
+            {
+                return manga.MangaBakaId.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (manga.MangaDexId.HasValue)
+            {
+                return manga.MangaDexId.Value.ToString();
+            }
+
+            if (manga.AniListId.HasValue)
+            {
+                return $"al{manga.AniListId.Value.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            if (manga.MalId.HasValue)
+            {
+                return $"mal{manga.MalId.Value.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            return null;
+        }
+
+        private AddReservations LoadReservations()
+        {
+            var reservations = new AddReservations();
+
+            foreach (var existing in _mangaService.GetAllManga() ?? new List<Manga>())
+            {
+                reservations.Reserve(existing);
+            }
+
+            return reservations;
+        }
+
+        // The title slugs and folders that are already spoken for: every manga in the library
+        // plus, during a bulk add, the items of the batch accepted so far.
+        private sealed class AddReservations
+        {
+            private readonly HashSet<string> _titleSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private readonly List<string> _paths = new List<string>();
+
+            public void Reserve(Manga manga)
+            {
+                if (manga.TitleSlug.IsNotNullOrWhiteSpace())
+                {
+                    _titleSlugs.Add(manga.TitleSlug);
+                }
+
+                if (manga.Path.IsNotNullOrWhiteSpace() && manga.Path.IsPathValid(PathValidationType.CurrentOs))
+                {
+                    _paths.Add(manga.Path);
+                }
+            }
+
+            public bool IsPathTaken(string path)
+            {
+                return path.IsPathValid(PathValidationType.CurrentOs) && _paths.Any(p => p.PathEquals(path));
+            }
+
+            public string MakeUniqueSlug(string slug, string idSuffix)
+            {
+                var candidate = slug;
+
+                if (candidate.IsNullOrWhiteSpace() || _titleSlugs.Contains(candidate))
+                {
+                    var stem = slug.IsNullOrWhiteSpace() ? "manga" : slug;
+
+                    candidate = idSuffix.IsNullOrWhiteSpace() ? stem : $"{stem}-{idSuffix}";
+
+                    for (var i = 2; _titleSlugs.Contains(candidate); i++)
+                    {
+                        candidate = idSuffix.IsNullOrWhiteSpace() ? $"{stem}-{i}" : $"{stem}-{idSuffix}-{i}";
+                    }
+                }
+
+                return candidate;
+            }
         }
 
         private static string ResolveSourceIdForPrimary(Manga manga, IProvideMangaInfo primary)

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Database layer — connection management, generic repository, ORM mapping, and **schema migrations** (fresh manga baseline `001_mangarr_baseline.cs` from the Phase 1 reset — the inherited Mangarr 224 TV migrations were replaced per Phase 0 D-14 fresh-schema decision — plus sequential migrations through **`017_v1_3_add_importlist_exclusion_mangabaka_id.cs`, the current head** (quick-260619-spc — the nullable `MangaBakaId` int column on `ImportListExclusions` so exclusions key on the v1.3 default-primary anchor; `016_v1_3_add_max_chapter_number.cs` adds the nullable `MaxChapterNumber` int column for the per-manga synthesis cap; `015_v1_3_add_user_alternative_titles.cs` adds the nullable `UserAlternativeTitles` column; `014_v1_3_unique_mangabaka_id.cs` (PR #373) adds the `IX_Manga_MangaBakaId` UNIQUE index)).
+Database layer — connection management, generic repository, ORM mapping, and **schema migrations** (fresh manga baseline `001_mangarr_baseline.cs` from the Phase 1 reset — the inherited Mangarr 224 TV migrations were replaced per Phase 0 D-14 fresh-schema decision — plus sequential migrations through **`018_v1_3_dedupe_manga_title_slugs.cs`, the current head** (repairs duplicate/empty `Manga.TitleSlug` values; `017_v1_3_add_importlist_exclusion_mangabaka_id.cs` (quick-260619-spc) adds the nullable `MangaBakaId` int column on `ImportListExclusions` so exclusions key on the v1.3 default-primary anchor; `016_v1_3_add_max_chapter_number.cs` adds the nullable `MaxChapterNumber` int column for the per-manga synthesis cap; `015_v1_3_add_user_alternative_titles.cs` adds the nullable `UserAlternativeTitles` column; `014_v1_3_unique_mangabaka_id.cs` (PR #373) adds the `IX_Manga_MangaBakaId` UNIQUE index)).
 
 This directory is **media-agnostic** infrastructure and reusable as-is. Migrations specific to manga schema additions/renames will be added on top.
 
@@ -27,7 +27,7 @@ This directory is **media-agnostic** infrastructure and reusable as-is. Migratio
 
 ### `Migration/` — Schema Migrations
 
-Manga baseline `001_mangarr_baseline.cs`; subsequent Phase migrations stack sequentially on top (`002_*.cs` … through `017_v1_3_add_importlist_exclusion_mangabaka_id.cs`, the current head), implemented with **FluentMigrator**.
+Manga baseline `001_mangarr_baseline.cs`; subsequent Phase migrations stack sequentially on top (`002_*.cs` … through `018_v1_3_dedupe_manga_title_slugs.cs`, the current head), implemented with **FluentMigrator**.
 
 Naming convention: `NNN_short_description_in_snake_case.cs` where `NNN` is sequential.
 
@@ -76,11 +76,17 @@ The inherited Mangarr 224 TV migrations were replaced by a single fresh manga ba
   `ChapterSynthesisService.SynthesizeFromDecisions`'s on-search backfill, never below the trusted
   `TotalChapterCount` baseline; NEW Sonarr-divergent field with no TV peer; see DIVERGENCE.md
   quick-260619-o5q).
-- `017_v1_3_add_importlist_exclusion_mangabaka_id.cs` — **the current head** (quick-260619-spc;
+- `017_v1_3_add_importlist_exclusion_mangabaka_id.cs` — (quick-260619-spc;
   appends the nullable `MangaBakaId` int column on `ImportListExclusions` so import-list exclusions
   key on the v1.3 default-primary anchor — extends the Phase 26 D-13 manga-ID triplet to a quad;
   pure additive, zero seed, NO UNIQUE index by deliberate sibling parity with the un-indexed
   MalId/AniListId members; see DIVERGENCE.md quick-260619-spc).
+- `018_v1_3_dedupe_manga_title_slugs.cs` — **the current head**. Data-only repair of `Manga.TitleSlug` (the
+  `/manga/:titleSlug` route key): the lowest-Id holder of a duplicated slug keeps it, every other
+  holder and every NULL/empty slug gets `<slug>-<MangaBakaId>` (`manga-<MangaBakaId>` when empty;
+  row Id when there is no MangaBakaId). Runs in C# via `Execute.WithConnection` so the result is
+  collision-free. Adds NO UNIQUE index — uniqueness stays app-level (`AddMangaService` +
+  `MangaTitleSlugValidator`).
 
 No `Series`/`Episode`/`Season` tables exist in the chain — `Tv/` was deleted in Phase 15.
 

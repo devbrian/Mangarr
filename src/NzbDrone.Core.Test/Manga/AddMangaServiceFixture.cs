@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using FluentAssertions;
 using FluentValidation.Results;
@@ -567,6 +568,118 @@ namespace NzbDrone.Core.Test.MangaTests
 
             add.Should().Throw<InvalidOperationException>().WithMessage("*MangaBaka ID 50102 already exists*");
             Mocker.GetMock<IMangaService>().Verify(m => m.AddManga(It.IsAny<Manga.Manga>()), Times.Never());
+        }
+
+        // ---- Title-slug + folder uniqueness (different manga can share a title) ----
+
+        private Manga.Manga AddAndCapture(Manga.Manga newManga)
+        {
+            Manga.Manga captured = null;
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.AddManga(It.IsAny<Manga.Manga>()))
+                  .Returns<Manga.Manga>(m =>
+                  {
+                      captured = m;
+                      m.Id = 7;
+                      return m;
+                  });
+
+            Subject.AddManga(newManga);
+
+            return captured;
+        }
+
+        private void GivenLibrary(params Manga.Manga[] existing)
+        {
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.GetAllManga())
+                  .Returns(existing.ToList());
+        }
+
+        [Test]
+        public void Add_uses_plain_title_slug_and_computed_folder_when_nothing_collides()
+        {
+            var root = "/manga".AsOsAgnostic();
+            GivenLibrary(new Manga.Manga { Id = 1, Title = "Other", TitleSlug = "other", Path = Path.Combine(root, "Other") });
+
+            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
+
+            added.TitleSlug.Should().Be("test-manga");
+            added.Path.Should().Be(Path.Combine(root, "Test Manga"));
+        }
+
+        [Test]
+        public void Add_appends_source_id_to_slug_already_held_by_another_manga()
+        {
+            var root = "/manga".AsOsAgnostic();
+            GivenLibrary(new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = Path.Combine(root, "Somewhere Else") });
+
+            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
+
+            added.TitleSlug.Should().Be("test-manga-4321");
+        }
+
+        [Test]
+        public void Add_gives_a_slug_to_a_title_with_no_latin_characters()
+        {
+            _primaryResult.Title = "葬送のフリーレン";
+
+            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "葬送のフリーレン", RootFolderPath = "/manga".AsOsAgnostic() });
+
+            added.TitleSlug.Should().Be("manga-4321");
+        }
+
+        [Test]
+        public void Add_disambiguates_computed_folder_already_owned_by_another_manga()
+        {
+            var root = "/manga".AsOsAgnostic();
+            GivenLibrary(new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = Path.Combine(root, "Test Manga") });
+
+            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root });
+
+            added.Path.Should().Be(Path.Combine(root, "Test Manga [MangaBakaId-4321]"));
+        }
+
+        [Test]
+        public void Add_never_rewrites_an_explicit_path()
+        {
+            // An explicit path that collides is the validator's job (MangaPathValidator) — the
+            // service must not silently move the user's chosen folder.
+            var root = "/manga".AsOsAgnostic();
+            var explicitPath = Path.Combine(root, "Test Manga");
+            GivenLibrary(new Manga.Manga { Id = 1, Title = "Test Manga", TitleSlug = "test-manga", Path = explicitPath });
+
+            var added = AddAndCapture(new Manga.Manga { MangaDexId = _primaryResult.MangaDexId, MangaBakaId = 4321, Title = "Test Manga", RootFolderPath = root, Path = explicitPath });
+
+            added.Path.Should().Be(explicitPath);
+        }
+
+        [Test]
+        public void Bulk_add_keeps_same_titled_manga_of_one_batch_apart()
+        {
+            var root = "/manga".AsOsAgnostic();
+            GivenLibrary();
+
+            List<Manga.Manga> persisted = null;
+            Mocker.GetMock<IMangaService>()
+                  .Setup(m => m.AddManga(It.IsAny<List<Manga.Manga>>()))
+                  .Returns<List<Manga.Manga>>(m =>
+                  {
+                      persisted = m;
+                      return m;
+                  });
+
+            Subject.AddManga(new List<Manga.Manga>
+            {
+                new Manga.Manga { MangaDexId = Guid.NewGuid(), MangaBakaId = 111, Title = "Test Manga", RootFolderPath = root },
+                new Manga.Manga { MangaDexId = Guid.NewGuid(), MangaBakaId = 222, Title = "Test Manga", RootFolderPath = root }
+            });
+
+            persisted.Should().HaveCount(2);
+            persisted.Select(m => m.TitleSlug).Should().Equal("test-manga", "test-manga-222");
+            persisted.Select(m => m.Path).Should().Equal(
+                Path.Combine(root, "Test Manga"),
+                Path.Combine(root, "Test Manga [MangaBakaId-222]"));
         }
 
         // ---- Stub providers ----

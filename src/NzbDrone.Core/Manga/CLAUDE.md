@@ -67,6 +67,16 @@ This directory was the **manga-side parallel** of the Sonarr `src/NzbDrone.Core/
 - **Event publishing happens in the SERVICE, not the repository.** Repositories raise low-level DB events via `IEventAggregator` (inherited from `BasicRepository`); services raise domain-level events (`MangaAddedEvent`, etc.).
 - **DryIoc auto-discovery** picks up both services and both repositories via DI convention scanning. No manual registration required.
 
+## Title-slug + folder uniqueness at add time
+
+Different manga routinely share a title, so neither `Title.ToUrlSlug()` nor a title-only folder is unique. `AddMangaService.PrepareForAdd` therefore works against an `AddReservations` set (every slug + path in the library, plus the items already accepted in the current bulk batch):
+
+- **`TitleSlug`** (the `/manga/:titleSlug` route key): the plain title slug when free; otherwise `<slug>-<MangaBakaId>`. A title with no Latin letters/digits slugs to empty and becomes `manga-<MangaBakaId>`. Without a MangaBakaId the suffix falls back to the MangaDex GUID, `al<AniListId>`, then `mal<MalId>`.
+- **`Path`**: only the folder the service COMPUTES is disambiguated — a taken `<root>/<folder>` becomes `<root>/<folder> [MangaBakaId-<id>]`. A path supplied by the caller is never rewritten.
+- **`AddMangaValidator`** wires `MangaPathValidator` + `MangaTitleSlugValidator` as the final guard, so an explicit path that another manga owns is rejected.
+
+Not covered: editing a manga (PUT) and bulk root-folder moves do not run these checks, and nothing separates manga that already share a folder. Existing duplicate/empty slugs are repaired by Migration 018.
+
 ## MangaService.UpdateManga overloads (post-Phase-10)
 
 **Phase 10 Plan 10-07** (FINDINGS Open Q 5 close-out) added a 3-arg overload alongside the existing 2-arg overload. Both are declared on `IMangaService` and implemented on `MangaService`. The 2-arg overload is preserved for backwards compatibility and now delegates to the 3-arg overload.

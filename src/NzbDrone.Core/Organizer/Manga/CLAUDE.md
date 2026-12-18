@@ -27,6 +27,8 @@ This is a NEW manga-side directory. Mangarr's `FileNameBuilder` handles `{Series
 - `{Manga.MangaBakaId}` (int) — the only id token guaranteed to resolve for MangaBaka-added titles, which may carry no MangaDex/MAL/AniList cross-link
 - The four id tokens also resolve in their bare spelling (`{MangaDexId}`, `{MalId}`, `{AniListId}`, `{MangaBakaId}`) — that is the form the UI token picker (`MangaNamingModal.tsx`) inserts
 - `{Manga CleanTitle}`, `{Chapter CleanTitle}`, `{Manga TitleFirstCharacter}` — Sonarr `FileNameBuilder.CleanTitle` / `TitleFirstCharacter` semantics, re-ported into `MangaFileNameBuilder` (the UI picker always offered them, but the handlers were lost when the TV `FileNameBuilder` was deleted in Phase 15). `TitleFirstCharacter` skips a leading The/A/An
+- **Default folder format** = `{Manga.Title} [MangaBakaId-{MangaBakaId}]` (`MangaNamingPresets.DefaultMangaFolderFormat`, shared by every preset and `NamingConfig.Default`). Title alone is not unique — different manga share titles — so the folder carries the MangaBaka id. Only fresh installs get it; an existing install keeps its saved format
+- **Empty id groups are dropped**: when an id token has no value, the literal `[...]` / `(...)` group around it is removed, so the default renders `Title`, not `Title [MangaBakaId-]`, for a manga with no MangaBaka id (`EmptyIdGroupRegex`). Applies to the four id tokens only
 - NOT in v1: `{Chapter.AbsoluteNumber}`, `{Chapter.Volume}`, `{Chapter.Type}`
 
 Note: `Manga.MangaDexId` is `Guid?` (singular), `Manga.MalId` is `int?` (singular), `Manga.AniListId` is `int?` (singular) per Phase 2 D-09. NOT collections.

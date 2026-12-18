@@ -182,6 +182,47 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
         }
 
         [Test]
+        public void GetMangaFolder_default_format_tags_folder_with_MangaBakaId()
+        {
+            _namingConfig.MangaFolderFormat = MangaNamingPresets.DefaultMangaFolderFormat;
+            _manga.MangaBakaId = 4321;
+
+            Subject.GetMangaFolder(_manga).Should().Be("Solo Leveling [MangaBakaId-4321]");
+        }
+
+        [Test]
+        public void GetMangaFolder_default_format_drops_the_id_group_without_a_MangaBakaId()
+        {
+            _namingConfig.MangaFolderFormat = MangaNamingPresets.DefaultMangaFolderFormat;
+            _manga.MangaBakaId = null;
+
+            Subject.GetMangaFolder(_manga).Should().Be("Solo Leveling");
+        }
+
+        [TestCase("{Manga.Title} (al-{AniListId})", "Solo Leveling")]
+        [TestCase("{Manga.Title} [{MangaBakaId}] [mal-{MalId}]", "Solo Leveling [4321]")]
+        [TestCase("{Manga.Title} - {MalId}", "Solo Leveling -")]
+        public void GetMangaFolder_drops_only_the_bracket_group_of_an_empty_id(string format, string expected)
+        {
+            _namingConfig.MangaFolderFormat = format;
+            _manga.MangaBakaId = 4321;
+            _manga.MalId = null;
+            _manga.AniListId = null;
+
+            Subject.GetMangaFolder(_manga).Should().Be(expected);
+        }
+
+        [Test]
+        public void Title_containing_brackets_is_not_mistaken_for_an_empty_id_group()
+        {
+            _namingConfig.MangaFolderFormat = MangaNamingPresets.DefaultMangaFolderFormat;
+            _manga.Title = "Re:Monster [Official]";
+            _manga.MangaBakaId = null;
+
+            Subject.GetMangaFolder(_manga).Should().Be("Re-Monster [Official]");
+        }
+
+        [Test]
         public void GetMangaFolder_drops_MangaBakaId_token_when_id_is_missing()
         {
             _namingConfig.MangaFolderFormat = "{Manga.Title}{ [MangaBakaId]}";

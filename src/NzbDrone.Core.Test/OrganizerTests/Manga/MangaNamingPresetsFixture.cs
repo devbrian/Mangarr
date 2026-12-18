@@ -27,7 +27,7 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
         public void Komga_template_is_locked_per_RESEARCH_Pattern_5()
         {
             MangaNamingPresets.All[0].StandardChapterFormat.Should().Be("{Manga.Title} - Chapter {Chapter.Number:000}");
-            MangaNamingPresets.All[0].MangaFolderFormat.Should().Be("{Manga.Title}");
+            MangaNamingPresets.All[0].MangaFolderFormat.Should().Be("{Manga.Title} [MangaBakaId-{MangaBakaId}]");
         }
 
         [Test]
@@ -43,13 +43,20 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
         }
 
         [Test]
-        public void All_presets_use_flat_MangaFolderFormat_per_D15()
+        public void All_presets_use_flat_id_tagged_MangaFolderFormat()
         {
             foreach (var preset in MangaNamingPresets.All)
             {
-                preset.MangaFolderFormat.Should().Be("{Manga.Title}",
-                    $"D-15 flat folder layout — preset {preset.Name} should not use volume nesting");
+                // D-15 flat folder layout (no volume nesting); the MangaBaka id keeps
+                // same-titled manga in separate folders.
+                preset.MangaFolderFormat.Should().Be("{Manga.Title} [MangaBakaId-{MangaBakaId}]", $"preset {preset.Name}");
             }
+        }
+
+        [Test]
+        public void NamingConfig_default_uses_the_id_tagged_MangaFolderFormat()
+        {
+            NzbDrone.Core.Organizer.NamingConfig.Default.MangaFolderFormat.Should().Be(MangaNamingPresets.DefaultMangaFolderFormat);
         }
     }
 }
