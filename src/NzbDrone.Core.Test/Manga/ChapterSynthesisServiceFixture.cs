@@ -724,7 +724,7 @@ namespace NzbDrone.Core.Test.MangaTests
             // The release resolved to manga A through its stronger MangaBaka id; it also carries
             // an AniList id the searched manga shares. It must NOT backfill the searched manga.
             var ids = new Dictionary<string, object> { { "anilistId", 777 } };
-            var decision = Decision("The Forgotten Field", new[] { 5m }, ids);
+            var decision = Decision("The Forgotten Field", new[] { 1m }, ids);
             decision.RemoteChapter.Manga = new Manga.Manga { Id = 99, Title = "The Forgotten Field" };
 
             Subject.SynthesizeFromDecisions(_searched, new List<MangaDownloadDecision> { decision });
