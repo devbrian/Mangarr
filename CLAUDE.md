@@ -190,7 +190,7 @@ yarn watch                                                  # Webpack watch mode
 ## Development Notes
 
 - **Solution file**: `src/Mangarr.sln`
-- **Database migrations**: Auto-applied on startup. Add new migration in `src/NzbDrone.Core/Datastore/Migration/`. Migrations are sequential and post-baseline (`001_mangarr_baseline.cs` → `018_v1_3_dedupe_manga_title_slugs.cs` currently — Migration 018 is the head); per the post-v1.0.0 policy, schema changes append a new sequential migration (the pre-v1 edit-`001`-in-place rule no longer applies).
+- **Database migrations**: Auto-applied on startup. Add new migration in `src/NzbDrone.Core/Datastore/Migration/`. Migrations are sequential and post-baseline (`001_mangarr_baseline.cs` → `019_v1_3_add_manga_merged_into_mangabaka_id.cs` currently — Migration 019 is the head); per the post-v1.0.0 policy, schema changes append a new sequential migration (the pre-v1 edit-`001`-in-place rule no longer applies).
 - **Default data dir**: `C:\ProgramData\Mangarr` (Win) / `~/.config/Mangarr` (Linux/Mac). Logs in `<data>/logs/`.
 - **Default port**: 8989 (override with `--port=NNNN`).
 - **API key**: Auto-generated on first run; check `<data>/config.xml` or General settings.

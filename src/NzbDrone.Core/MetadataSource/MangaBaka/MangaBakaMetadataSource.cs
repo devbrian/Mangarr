@@ -58,6 +58,9 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
         // drive an unbounded 1..N allocation. Clamp + Warn before the loop (D-05 / T-41).
         private const int MaxWholeCap = 5000;
 
+        // Merge hops followed by a by-id lookup before giving up.
+        private const int MaxMergeHops = 5;
+
         private MangaBakaApi _api;
 
         public MangaBakaMetadataSource(IHttpClient httpClient, Logger logger)
@@ -106,6 +109,20 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
             var record = Api.GetById(id)
                 ?? throw new MangaNotFoundException(sourceId);
 
+            // A merged or soft-deleted record still answers with HTTP 200 and a normal-looking
+            // body, so the lifecycle state is the only signal that the id is dead.
+            if (string.Equals(record.State, "merged", StringComparison.OrdinalIgnoreCase) &&
+                record.MergedWith.HasValue &&
+                record.MergedWith.Value != id)
+            {
+                throw new MangaMergedException(sourceId, record.MergedWith.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (string.Equals(record.State, "deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new MangaNotFoundException(sourceId, $"MangaBaka record {sourceId} was deleted");
+            }
+
             var manga = MapManga(record);
 
             // No per-chapter feed exists (D-02) — synthesize a whole-number 1..total_chapters
@@ -149,9 +166,25 @@ namespace NzbDrone.Core.MetadataSource.MangaBaka
         /// </summary>
         public override List<NzbDrone.Core.Manga.Manga> SearchForNewMangaByMangaDexId(string mangaBakaId)
         {
+            // Looking up a merged id returns the record it was merged into. Chains are followed,
+            // bounded and cycle-checked; a chain that never reaches a live record yields nothing.
+            var visited = new HashSet<string>();
+
             try
             {
-                return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(mangaBakaId).Item1 };
+                while (visited.Count <= MaxMergeHops && visited.Add(mangaBakaId))
+                {
+                    try
+                    {
+                        return new List<NzbDrone.Core.Manga.Manga> { GetMangaInfo(mangaBakaId).Item1 };
+                    }
+                    catch (MangaMergedException e)
+                    {
+                        mangaBakaId = e.MergedIntoId;
+                    }
+                }
+
+                return new List<NzbDrone.Core.Manga.Manga>();
             }
             catch (MangaNotFoundException)
             {

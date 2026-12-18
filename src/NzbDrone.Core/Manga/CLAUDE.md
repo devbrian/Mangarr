@@ -68,6 +68,19 @@ This directory was the **manga-side parallel** of the Sonarr `src/NzbDrone.Core/
 - **Event publishing happens in the SERVICE, not the repository.** Repositories raise low-level DB events via `IEventAggregator` (inherited from `BasicRepository`); services raise domain-level events (`MangaAddedEvent`, etc.).
 - **DryIoc auto-discovery** picks up both services and both repositories via DI convention scanning. No manual registration required.
 
+## Source-side merges on refresh
+
+MangaBaka merges duplicate records. The merged id keeps answering with HTTP 200 (`state: "merged"`, `merged_with: <surviving id>`), so there is no 404 for the relink-on-404 path to react to. `MangaBakaMetadataSource.GetMangaInfo` raises `MangaMergedException` (a `MangaNotFoundException` carrying `MergedIntoId`) for such a record, and `MangaNotFoundException` for `state: "deleted"`. `RefreshMangaService.RefreshFollowingMerges` wraps every `RefreshMangaInfo` call:
+
+- **Surviving id free in the library:** `MangaBakaId` is repointed and the refresh continues against it (chains are followed up to `MaxMergeHops`).
+- **Surviving id held by another library manga:** the manga cannot be repointed (`IX_Manga_MangaBakaId` is unique) and is never auto-deleted. `Manga.MergedIntoMangaBakaId` (Migration 019) is set, metadata is left as it was, the disk is still rescanned, and `HealthCheck/Checks/MergedMangaCheck` lists it as a warning. The flag clears on the first refresh that no longer hits the collision (for example after the other manga is removed, when this one is repointed).
+
+`TryRelinkPrimaryId` also skips any search hit whose MangaBaka id another library manga holds, for the same uniqueness reason.
+
+A chain longer than `MaxMergeHops` ends the refresh with a plain exception (logged, disk rescanned, command result indeterminate). It is deliberately not a `MangaNotFoundException`, so it never reaches the title relink.
+
+`AddMangaService.GetPrimaryInfoFollowingMerges` applies the same rule at add time: an add submitted with a merged MangaBaka id lands on the surviving record, and is rejected as a duplicate when that record is already in the library.
+
 ## Title-slug + folder uniqueness at add time
 
 Different manga routinely share a title, so neither `Title.ToUrlSlug()` nor a title-only folder is unique. `AddMangaService.PrepareForAdd` therefore works against an `AddReservations` set (every slug + path in the library, plus the items already accepted in the current bulk batch):

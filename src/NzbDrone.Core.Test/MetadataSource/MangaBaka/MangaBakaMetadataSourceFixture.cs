@@ -148,6 +148,102 @@ namespace NzbDrone.Core.Test.MetadataSource.MangaBaka
             result.Item1.MangaBakaId.Should().Be(3397);
         }
 
+        // A merged id keeps answering with HTTP 200; the state is the only merge signal.
+        [Test]
+        public void GetMangaInfo_throws_MangaMergedException_for_a_merged_record()
+        {
+            SetupGetByIdMock(new MangaBakaSeriesResource
+            {
+                Data = new MangaBakaSeries { Id = 591177, Title = "Test Manga", State = "merged", MergedWith = 927 },
+            });
+
+            var ex = Assert.Throws<MangaMergedException>(() => Subject.GetMangaInfo("591177"));
+
+            ex.SourceId.Should().Be("591177");
+            ex.MergedIntoId.Should().Be("927");
+        }
+
+        [Test]
+        public void GetMangaInfo_throws_MangaNotFoundException_for_a_deleted_record()
+        {
+            SetupGetByIdMock(new MangaBakaSeriesResource
+            {
+                Data = new MangaBakaSeries { Id = 5, Title = "Test Manga", State = "deleted" },
+            });
+
+            Assert.Throws<MangaNotFoundException>(() => Subject.GetMangaInfo("5"));
+        }
+
+        [Test]
+        public void GetMangaInfo_returns_an_active_record()
+        {
+            SetupGetByIdMock(new MangaBakaSeriesResource
+            {
+                Data = new MangaBakaSeries { Id = 927, Title = "Test Manga", State = "active" },
+            });
+
+            Subject.GetMangaInfo("927").Item1.MangaBakaId.Should().Be(927);
+        }
+
+        [Test]
+        public void lookup_by_id_follows_a_merge_to_the_surviving_record()
+        {
+            Mocker.GetMock<IHttpClient>()
+                  .Setup(c => c.Get<MangaBakaSeriesResource>(It.IsAny<HttpRequest>()))
+                  .Returns<HttpRequest>(req =>
+                  {
+                      var merged = req.Url.FullUri.EndsWith("/591177");
+                      var resource = new MangaBakaSeriesResource
+                      {
+                          Data = merged
+                              ? new MangaBakaSeries { Id = 591177, Title = "Old", State = "merged", MergedWith = 927 }
+                              : new MangaBakaSeries { Id = 927, Title = "Survivor", State = "active" },
+                      };
+                      var raw = new HttpResponse(req, new HttpHeader { ContentType = "application/json" }, JsonConvert.SerializeObject(resource), HttpStatusCode.OK);
+                      return new HttpResponse<MangaBakaSeriesResource>(raw);
+                  });
+
+            var result = Subject.SearchForNewMangaByMangaDexId("591177");
+
+            result.Should().ContainSingle().Which.MangaBakaId.Should().Be(927);
+        }
+
+        private void GivenRecords(params MangaBakaSeries[] records)
+        {
+            Mocker.GetMock<IHttpClient>()
+                  .Setup(c => c.Get<MangaBakaSeriesResource>(It.IsAny<HttpRequest>()))
+                  .Returns<HttpRequest>(req =>
+                  {
+                      var resource = new MangaBakaSeriesResource { Data = records.Single(r => req.Url.FullUri.EndsWith("/" + r.Id)) };
+                      var raw = new HttpResponse(req, new HttpHeader { ContentType = "application/json" }, JsonConvert.SerializeObject(resource), HttpStatusCode.OK);
+                      return new HttpResponse<MangaBakaSeriesResource>(raw);
+                  });
+        }
+
+        [Test]
+        public void lookup_by_id_follows_a_merge_chain_to_the_active_record()
+        {
+            GivenRecords(
+                new MangaBakaSeries { Id = 591177, Title = "Old", State = "merged", MergedWith = 927 },
+                new MangaBakaSeries { Id = 927, Title = "Older", State = "merged", MergedWith = 1000 },
+                new MangaBakaSeries { Id = 1000, Title = "Survivor", State = "active" });
+
+            Subject.SearchForNewMangaByMangaDexId("591177").Should().ContainSingle().Which.MangaBakaId.Should().Be(1000);
+        }
+
+        [Test]
+        public void lookup_by_id_returns_nothing_for_a_merge_cycle_or_a_deleted_target()
+        {
+            GivenRecords(
+                new MangaBakaSeries { Id = 1, Title = "A", State = "merged", MergedWith = 2 },
+                new MangaBakaSeries { Id = 2, Title = "B", State = "merged", MergedWith = 1 },
+                new MangaBakaSeries { Id = 3, Title = "C", State = "merged", MergedWith = 4 },
+                new MangaBakaSeries { Id = 4, Title = "D", State = "deleted" });
+
+            Subject.SearchForNewMangaByMangaDexId("1").Should().BeEmpty();
+            Subject.SearchForNewMangaByMangaDexId("3").Should().BeEmpty();
+        }
+
         // quick-260608-l2e: all five additional cross-source ids (kitsu/ann/shikimori as int,
         // anime_planet/manga_updates as string) map straight from the real series `source` block.
         // Reads the live captured payload (series_by_id_3397.json — Solo Leveling) through the

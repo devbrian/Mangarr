@@ -20,6 +20,7 @@ Sonarr's sole TV metadata source (TheTVDB via the Mangarr-hosted **SkyHook** pro
 | `IMetadataSourceFactory.cs` / `MetadataSourceFactory.cs` | ProviderFactory + `SetPrimary` at-most-one invariant (D-15); `InitializeProviders` seed/backfill |
 | `IMetadataSourceRepository.cs` / `MetadataSourceRepository.cs` | ProviderRepository<MetadataSourceDefinition> with `FindByName` + `GetPrimary` |
 | `MangaNotFoundException.cs` | Thrown by providers on upstream 404 |
+| `MangaMergedException.cs` | Subclass of `MangaNotFoundException` carrying `MergedIntoId`. Thrown by `MangaBakaMetadataSource.GetMangaInfo` when a record is `state: "merged"` (MangaBaka keeps serving merged ids with HTTP 200, so this is the only merge signal); a `state: "deleted"` record throws plain `MangaNotFoundException`. `RefreshMangaService` follows it; the by-id lookup returns the surviving record. |
 | `CrossSourceIdResolver.cs` | Jaro-Winkler ≥0.85 + 2-of-3 multi-axis confirm fuzzy cross-source ID match (D-19..D-22, Plan 02-09) |
 | `SearchMangaComparer.cs` | Ranks/orders search results for the add-UX list |
 

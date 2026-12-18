@@ -1378,6 +1378,7 @@
   "MediaManagementSettingsSummary": "Naming, file management settings and root folders",
   "Medium": "Medium",
   "Menu": "Menu",
+  "MergedMangaDuplicateHealthCheckMessage": "Manga merged at the metadata source into a series that is already in your library: {series}. Keep the files you want and remove the duplicate",
   "Message": "Message",
   "Metadata": "Metadata",
   "MetadataKometaDeprecated": "Kometa files will no longer be created, support will be removed completely in v5",

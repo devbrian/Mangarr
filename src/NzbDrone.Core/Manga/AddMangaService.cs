@@ -44,6 +44,9 @@ namespace NzbDrone.Core.Manga
     /// </summary>
     public class AddMangaService : IAddMangaService
     {
+        // Merge hops followed when the submitted MangaBaka id was merged into another record.
+        private const int MaxMergeHops = 5;
+
         private readonly IMangaService _mangaService;
         private readonly IMetadataSourceFactory _metaFactory;
         private readonly IChapterListService _chapterListService;
@@ -244,6 +247,38 @@ namespace NzbDrone.Core.Manga
         // ChapterFile post-import (Phase 16.1 D-04 — Sonarr-canonical pattern). Returning
         // Manga only (was a (Manga, List<Chapter>) tuple pre-Phase-16) keeps the call site
         // honest about what we use.
+        // GetMangaInfo for the primary, following MangaBaka merges: a merged id is replaced by
+        // the surviving one (bounded, cycle-checked) so the add lands on the live record. The
+        // surviving id goes through the same already-in-library check as a submitted id.
+        private Tuple<Manga, IEnumerable<Chapter>> GetPrimaryInfoFollowingMerges(Manga newManga, IProvideMangaInfo primary, string primarySourceId)
+        {
+            var visited = new HashSet<string>();
+
+            while (true)
+            {
+                try
+                {
+                    return primary.GetMangaInfo(primarySourceId);
+                }
+                catch (MangaMergedException e) when (primary is MangaBakaMetadataSource &&
+                                                     int.TryParse(e.MergedIntoId, NumberStyles.None, CultureInfo.InvariantCulture, out _) &&
+                                                     visited.Count < MaxMergeHops &&
+                                                     visited.Add(primarySourceId))
+                {
+                    var survivingId = int.Parse(e.MergedIntoId, CultureInfo.InvariantCulture);
+
+                    if (_mangaService.FindByMangaBakaId(survivingId) != null)
+                    {
+                        throw new InvalidOperationException($"Manga with MangaBaka ID {survivingId} already exists (MangaBaka ID {primarySourceId} was merged into it)");
+                    }
+
+                    _logger.Info("MangaBaka ID {0} was merged into {1}; adding the surviving record", primarySourceId, survivingId);
+                    newManga.MangaBakaId = survivingId;
+                    primarySourceId = e.MergedIntoId;
+                }
+            }
+        }
+
         private Manga PrepareForAdd(Manga newManga, AddReservations reservations)
         {
             // 1. Reject duplicates by any populated cross-source ID.
@@ -277,7 +312,7 @@ namespace NzbDrone.Core.Manga
             var primaryDef = _metaFactory.GetPrimary();
             var primary = (IProvideMangaInfo)_metaFactory.GetInstance(primaryDef);
             var primarySourceId = ResolveSourceIdForPrimary(newManga, primary);
-            var primaryTuple = primary.GetMangaInfo(primarySourceId);
+            var primaryTuple = GetPrimaryInfoFollowingMerges(newManga, primary, primarySourceId);
             var primaryManga = primaryTuple.Item1;
 
             // Phase 8 cluster-03 cascade: TV's pattern is `series.ApplyChanges(newSeries)`

@@ -553,6 +553,60 @@ namespace NzbDrone.Core.Test.MangaTests
             result.MangaBakaId.Should().Be(187047);
         }
 
+        private StubMangaBakaProvider GivenMangaBakaPrimary(Manga.Manga result)
+        {
+            var def = new MetadataSourceDefinition
+            {
+                Id = 4,
+                Name = "MangaBaka",
+                Implementation = nameof(NzbDrone.Core.MetadataSource.MangaBaka.MangaBakaMetadataSource),
+                IsPrimary = true,
+            };
+            var provider = new StubMangaBakaProvider(result);
+
+            Mocker.GetMock<IMetadataSourceFactory>().Setup(f => f.GetPrimary()).Returns(def);
+            Mocker.GetMock<IMetadataSourceFactory>().Setup(f => f.GetInstance(It.IsAny<MetadataSourceDefinition>())).Returns(provider);
+            Mocker.GetMock<IMetadataSourceFactory>().Setup(f => f.All()).Returns(new List<MetadataSourceDefinition> { def });
+
+            return provider;
+        }
+
+        [Test]
+        public void Add_by_a_merged_MangaBaka_id_adds_the_surviving_record()
+        {
+            var provider = GivenMangaBakaPrimary(new Manga.Manga { Title = "Survivor", MangaBakaId = 927 });
+            provider.MergedIds = new Dictionary<string, string> { { "591177", "800" }, { "800", "927" } };
+
+            var result = Subject.AddManga(new Manga.Manga { MangaBakaId = 591177, Title = "Old", RootFolderPath = "C:\\Test" });
+
+            result.MangaBakaId.Should().Be(927);
+            Mocker.GetMock<IMangaService>().Verify(m => m.AddManga(It.Is<Manga.Manga>(x => x.MangaBakaId == 927)), Times.Once());
+        }
+
+        [Test]
+        public void Add_by_a_merged_MangaBaka_id_is_rejected_when_the_survivor_is_in_the_library()
+        {
+            var provider = GivenMangaBakaPrimary(new Manga.Manga { Title = "Survivor", MangaBakaId = 927 });
+            provider.MergedIds = new Dictionary<string, string> { { "591177", "927" } };
+            Mocker.GetMock<IMangaService>().Setup(m => m.FindByMangaBakaId(927)).Returns(new Manga.Manga { Id = 9, MangaBakaId = 927 });
+
+            Action add = () => Subject.AddManga(new Manga.Manga { MangaBakaId = 591177, Title = "Old", RootFolderPath = "C:\\Test" });
+
+            add.Should().Throw<InvalidOperationException>().WithMessage("*MangaBaka ID 927 already exists*");
+            Mocker.GetMock<IMangaService>().Verify(m => m.AddManga(It.IsAny<Manga.Manga>()), Times.Never());
+        }
+
+        [Test]
+        public void Add_by_a_MangaBaka_id_in_a_merge_cycle_fails_instead_of_looping()
+        {
+            var provider = GivenMangaBakaPrimary(new Manga.Manga { Title = "X", MangaBakaId = 1 });
+            provider.MergedIds = new Dictionary<string, string> { { "1", "2" }, { "2", "1" } };
+
+            Action add = () => Subject.AddManga(new Manga.Manga { MangaBakaId = 1, Title = "X", RootFolderPath = "C:\\Test" });
+
+            add.Should().Throw<MangaMergedException>();
+        }
+
         [Test]
         public void Add_rejects_duplicate_MangaBaka_only_manga()
         {
@@ -804,8 +858,18 @@ namespace NzbDrone.Core.Test.MangaTests
                 Definition = new MetadataSourceDefinition { Id = 4, Name = "MangaBaka", IsPrimary = true };
             }
 
+            // Source id -> the id it was merged into.
+            public Dictionary<string, string> MergedIds { get; set; } = new();
+
             public override Tuple<Manga.Manga, IEnumerable<Chapter>> GetMangaInfo(string sourceId)
-                => Tuple.Create(_result, Enumerable.Empty<Chapter>());
+            {
+                if (MergedIds.TryGetValue(sourceId, out var mergedInto))
+                {
+                    throw new MangaMergedException(sourceId, mergedInto);
+                }
+
+                return Tuple.Create(_result, Enumerable.Empty<Chapter>());
+            }
 
             public override List<Manga.Manga> SearchForNewManga(string title) => SearchHits;
         }

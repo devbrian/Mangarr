@@ -149,6 +149,12 @@ namespace NzbDrone.Core.Manga
         // guard in ApplyChanges below).
         public int? MaxChapterNumber { get; set; }
 
+        // Set by RefreshMangaService when MangaBaka reports this manga's record as merged into
+        // another one that a DIFFERENT library manga already holds, so this manga cannot be
+        // repointed (MangaBakaId is unique). NULL otherwise. Owned by the refresh: deliberately
+        // NOT copied in ApplyChanges. Surfaced by MergedMangaCheck (Migration 019).
+        public int? MergedIntoMangaBakaId { get; set; }
+
         // Lifecycle.
         public DateTime Added { get; set; }
         public DateTime? LastInfoSync { get; set; }
