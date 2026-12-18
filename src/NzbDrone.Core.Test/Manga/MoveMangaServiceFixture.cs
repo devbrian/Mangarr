@@ -169,5 +169,23 @@ namespace NzbDrone.Core.Test.MangaTests
             Mocker.GetMock<IDiskTransferService>()
                   .Verify(v => v.TransferFolder(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TransferMode>()), Times.Never());
         }
+
+        [Test]
+        public void should_use_the_resolved_destination_path_of_a_bulk_item()
+        {
+            // MangaService.UpdateManga may id-tag a folder that was taken; the move must go to
+            // that exact path, not to a freshly computed <root>/<GetMangaFolder>.
+            var resolved = Path.Combine(_bulkCommand.DestinationRootFolder, "Title [MangaBakaId-10651]");
+            _bulkCommand.Manga.First().DestinationPath = resolved;
+
+            Mocker.GetMock<IBuildMangaFileNames>()
+                  .Setup(s => s.GetMangaFolder(It.IsAny<NzbDrone.Core.Manga.Manga>(), null))
+                  .Returns("Title");
+
+            Subject.Execute(_bulkCommand);
+
+            Mocker.GetMock<IDiskTransferService>()
+                  .Verify(v => v.TransferFolder(_bulkCommand.Manga.First().SourcePath, resolved, TransferMode.Move), Times.Once());
+        }
     }
 }

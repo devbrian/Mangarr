@@ -158,6 +158,11 @@ The backend MoveManga slice (`MoveMangaCommand` + `BulkMoveMangaCommand` + `Move
 
 **Live verification (mandatory per issue #81 acceptance criteria):** On-disk smoke test recorded in PR body — file hashes via `Get-FileHash` before move at `C:\tmp\mangarr-rfA\<title>\`; same hashes confirmed at `C:\tmp\mangarr-rfB\<title>\` after move; original directory removed by `TransferMode.Move`; DB `Manga.Path` + `Manga.RootFolderPath` updated. Idempotency: second move to same destination logs "is already in the specified location" with no file ops. Bulk-edit flow verified independently.
 
+**Folder-collision guard (2026-12-18) — diverges from the Sonarr ordering above:** a path CHANGE must not land on a folder another manga owns (rules in `NzbDrone.Core.Manga.MangaPathCollision`).
+
+- `MangaController.UpdateManga` throws a `ValidationException` (400, `MangaPathValidator` error code) BEFORE pushing `MoveMangaCommand` when `resource.Path` differs from the stored path and another manga owns it. An unchanged path is never checked.
+- `MangaEditorController.SaveAll` now calls `IMangaService.UpdateManga(List, bool)` FIRST and pushes `BulkMoveMangaCommand` AFTER, copying each updated manga's `Path` into `BulkMoveManga.DestinationPath`. `UpdateManga` id-tags a computed folder that is taken and rejects the edit otherwise; a rejected edit queues no move.
+
 **Phase 15 collapse target:** `MoveMangaCommand` + `BulkMoveMangaCommand` + `MoveMangaService` collapse with their TV peers when `Tv/` deletes — Manga prefix dropped to canonical names.
 
 ## MangaController IHandle subscribers (post-Phase-10)

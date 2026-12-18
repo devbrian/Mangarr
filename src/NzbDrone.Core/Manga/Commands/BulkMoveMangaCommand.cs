@@ -18,6 +18,11 @@ namespace NzbDrone.Core.Manga.Commands
         public int MangaId { get; set; }
         public string SourcePath { get; set; }
 
+        // The folder MangaService.UpdateManga resolved for this manga (it may carry an id tag
+        // when the plain folder was taken). Null on commands queued before this field existed;
+        // MoveMangaService then falls back to <DestinationRootFolder>/<GetMangaFolder>.
+        public string DestinationPath { get; set; }
+
         public bool Equals(BulkMoveManga other)
         {
             if (other == null)

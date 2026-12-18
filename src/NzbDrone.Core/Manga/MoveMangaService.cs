@@ -115,7 +115,9 @@ namespace NzbDrone.Core.Manga
             {
                 var m = mangaToMove[index];
                 var manga = _mangaService.GetManga(m.MangaId);
-                var destinationPath = Path.Combine(destinationRootFolder, _filenameBuilder.GetMangaFolder(manga));
+                var destinationPath = m.DestinationPath.IsNotNullOrWhiteSpace()
+                    ? m.DestinationPath
+                    : Path.Combine(destinationRootFolder, _filenameBuilder.GetMangaFolder(manga));
 
                 MoveSingleManga(manga, m.SourcePath, destinationPath, index, mangaToMove.Count);
             }

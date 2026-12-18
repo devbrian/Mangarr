@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using FizzWare.NBuilder;
 using FluentAssertions;
@@ -243,6 +244,70 @@ namespace NzbDrone.Api.Test.Manga
             _captured!.Path.Should().Be("C:\\Manga\\Renamed",
                 "issue #96 fix must be a no-op when resource supplies a non-empty Path — " +
                 "ApplyChanges overwrites with the new path (preserves frontend Save + issue-#81 MoveManga semantics)");
+        }
+
+        // ---- Folder collisions on a path change ----
+
+        private void GivenLibraryPaths(params (int Id, string Path)[] paths)
+        {
+            var dictionary = new Dictionary<int, string>();
+            foreach (var (id, path) in paths)
+            {
+                dictionary[id] = path;
+            }
+
+            Mocker.GetMock<IMangaService>()
+                  .Setup(s => s.GetAllMangaPaths())
+                  .Returns(dictionary);
+        }
+
+        [Test]
+        public void UpdateManga_rejects_changing_path_to_a_folder_another_manga_owns()
+        {
+            var own = @"C:\Manga\Existing".AsOsAgnostic();
+            var taken = @"C:\Manga\Other".AsOsAgnostic();
+            _existing.Path = own;
+            GivenLibraryPaths((17, own), (99, taken));
+
+            Action update = () => Subject.UpdateManga(BuildResource(path: taken), moveFiles: true);
+
+            update.Should().Throw<FluentValidation.ValidationException>().WithMessage("*already configured for another manga*");
+            _captured.Should().BeNull("a rejected edit must not be persisted");
+            Mocker.GetMock<NzbDrone.Core.Messaging.Commands.IManageCommandQueue>()
+                  .Verify(
+                      q => q.Push(
+                          It.IsAny<NzbDrone.Core.Manga.Commands.MoveMangaCommand>(),
+                          It.IsAny<NzbDrone.Core.Messaging.Commands.CommandPriority>(),
+                          It.IsAny<NzbDrone.Core.Messaging.Commands.CommandTrigger>()),
+                      Times.Never,
+                      "a rejected edit must not queue a folder move into another manga's folder");
+        }
+
+        [Test]
+        public void UpdateManga_allows_changing_path_to_a_free_folder()
+        {
+            var own = @"C:\Manga\Existing".AsOsAgnostic();
+            var free = @"C:\Manga\Renamed".AsOsAgnostic();
+            _existing.Path = own;
+            GivenLibraryPaths((17, own), (99, @"C:\Manga\Other".AsOsAgnostic()));
+
+            Subject.UpdateManga(BuildResource(path: free));
+
+            _captured!.Path.Should().Be(free);
+        }
+
+        [Test]
+        public void UpdateManga_allows_editing_a_manga_whose_unchanged_folder_is_already_shared()
+        {
+            // Pre-existing shared folders must not lock the manga: only a path CHANGE is checked.
+            var shared = @"C:\Manga\Shared".AsOsAgnostic();
+            _existing.Path = shared;
+            GivenLibraryPaths((17, shared), (99, shared));
+
+            Subject.UpdateManga(BuildResource(path: shared));
+
+            _captured.Should().NotBeNull();
+            _captured!.Path.Should().Be(shared);
         }
     }
 }

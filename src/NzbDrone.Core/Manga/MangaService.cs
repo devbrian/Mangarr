@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FluentValidation;
+using FluentValidation.Results;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Datastore;
@@ -338,13 +340,44 @@ namespace NzbDrone.Core.Manga
         {
             _logger.Debug("Updating {0} manga", manga.Count);
 
+            // Folder ownership as it will be once this batch is saved: every manga's current
+            // path, replaced by the new path of each batch item as it is resolved. A manga whose
+            // path CHANGES must not land on a folder another manga owns — see MangaPathCollision.
+            // Manga whose path does not change are never checked, so a pre-existing shared folder
+            // does not block unrelated bulk edits (monitoring, tags, profiles).
+            var mangaPaths = _mangaRepository.AllMangaPaths() ?? new Dictionary<int, string>();
+            var collisions = new List<ValidationFailure>();
+
             foreach (var m in manga)
             {
                 _logger.Trace("Updating: {0}", m.Title);
 
                 if (!m.RootFolderPath.IsNullOrWhiteSpace())
                 {
-                    m.Path = _mangaPathBuilder.BuildPath(m, useExistingRelativeFolder);
+                    var previousPath = m.Path;
+                    var newPath = _mangaPathBuilder.BuildPath(m, useExistingRelativeFolder);
+
+                    if (!MangaPathCollision.IsSamePath(previousPath, newPath) &&
+                        MangaPathCollision.IsOwnedByAnother(newPath, m.Id, mangaPaths))
+                    {
+                        // Only a folder name computed from the naming format may be changed for
+                        // the user; an existing folder that is merely re-rooted keeps its name.
+                        var idLabel = useExistingRelativeFolder ? null : MangaPathCollision.IdLabel(m);
+                        var taggedPath = idLabel == null ? null : $"{newPath} [{idLabel}]";
+
+                        if (taggedPath != null && !MangaPathCollision.IsOwnedByAnother(taggedPath, m.Id, mangaPaths))
+                        {
+                            _logger.Info("Folder '{0}' is already used by another manga; using '{1}' for {2}", newPath, taggedPath, m.Title);
+                            newPath = taggedPath;
+                        }
+                        else
+                        {
+                            collisions.Add(MangaPathCollision.Failure(newPath));
+                        }
+                    }
+
+                    m.Path = newPath;
+                    mangaPaths[m.Id] = newPath;
 
                     _logger.Trace("Changing path for {0} to {1}", m.Title, m.Path);
                 }
@@ -352,6 +385,12 @@ namespace NzbDrone.Core.Manga
                 {
                     _logger.Trace("Not changing path for: {0}", m.Title);
                 }
+            }
+
+            if (collisions.Any())
+            {
+                // Nothing has been persisted yet: reject the whole bulk edit.
+                throw new ValidationException(collisions);
             }
 
             _mangaRepository.UpdateMany(manga);

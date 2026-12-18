@@ -256,6 +256,17 @@ public class MangaController : RestControllerWithSignalR<MangaResource, NzbDrone
         // The backend MoveMangaCommand + BulkMoveMangaCommand + MoveMangaService
         // were shipped Phase 2 Plan 02-16 but never had a publish site — this is
         // the single-edit wire-up; MangaEditorController owns the bulk wire-up.
+        // A path CHANGE must not point at a folder another manga owns: with moveFiles the
+        // move would merge two manga's chapter files, without it two manga would share a
+        // folder from then on. Unchanged paths are never checked, so a manga that already
+        // shares a folder can still be edited (and moved out of it).
+        if (!string.IsNullOrWhiteSpace(resource.Path) &&
+            !MangaPathCollision.IsSamePath(existing.Path, resource.Path) &&
+            MangaPathCollision.IsOwnedByAnother(resource.Path, existing.Id, _mangaService.GetAllMangaPaths()))
+        {
+            throw new ValidationException(new[] { MangaPathCollision.Failure(resource.Path) });
+        }
+
         if (moveFiles)
         {
             var sourcePath = existing.Path;

@@ -136,16 +136,25 @@ public class MangaEditorController : Controller
         // (so the new Manga.Path lands in the right shape on the row
         // regardless of whether the on-disk move runs). Mirrors upstream
         // Sonarr SeriesEditorController.SaveAll lines 90-100 verbatim.
+        // Resolve and persist the new paths BEFORE queueing the move. UpdateManga rejects the
+        // edit (ValidationException -> 400) when a manga would land on a folder another manga
+        // owns, and may id-tag a computed folder; the move must use exactly those paths, and
+        // must not be queued at all when the edit is rejected.
+        var updated = _mangaService.UpdateManga(mangaToUpdate, !resource.MoveFiles);
+
         if (resource.MoveFiles && mangaToMove.Any())
         {
+            foreach (var move in mangaToMove)
+            {
+                move.DestinationPath = updated.FirstOrDefault(m => m.Id == move.MangaId)?.Path;
+            }
+
             _commandQueueManager.Push(new BulkMoveMangaCommand
             {
                 DestinationRootFolder = resource.RootFolderPath,
                 Manga = mangaToMove
             });
         }
-
-        var updated = _mangaService.UpdateManga(mangaToUpdate, !resource.MoveFiles);
 
         var result = new List<MangaResource>(updated.Count);
         foreach (var m in updated)

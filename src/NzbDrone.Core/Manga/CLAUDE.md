@@ -75,7 +75,13 @@ Different manga routinely share a title, so neither `Title.ToUrlSlug()` nor a ti
 - **`Path`**: only the folder the service COMPUTES is disambiguated — a taken `<root>/<folder>` becomes `<root>/<folder> [MangaBakaId-<id>]`. A path supplied by the caller is never rewritten. If the final path is still taken (explicit path, or the id-tagged fallback is taken too) the add is rejected with the `MangaPathValidator` message — this check uses the reservations, so it also catches two items of one bulk batch.
 - **`AddMangaValidator`** wires `MangaPathValidator` + `MangaTitleSlugValidator` as the final guard, so an explicit path that another manga owns is rejected.
 
-Not covered: editing a manga (PUT) and bulk root-folder moves do not run these checks, and nothing separates manga that already share a folder. Existing duplicate/empty slugs are repaired by Migration 018.
+**Edits and moves** apply the same rule through `MangaPathCollision` (shared `IdLabel` / `IsOwnedByAnother` / `Failure`), but only when a manga's path actually CHANGES — a manga that already shares a folder stays editable:
+
+- **Single edit** (`MangaController.UpdateManga`): a new path another manga owns is rejected (400) before the `MoveMangaCommand` is queued.
+- **Bulk editor** (`MangaService.UpdateManga(List, bool)`): with `moveFiles` the folder is computed from the naming format, so a taken one is id-tagged; without it the existing folder name is kept, so a collision rejects the whole edit before anything is persisted. Batch items are checked against each other as well as the library.
+- **Bulk move**: `MangaEditorController` now saves first and then queues `BulkMoveMangaCommand` with each item's resolved `DestinationPath`; `MoveMangaService` moves to that path (falling back to `<root>/<GetMangaFolder>` for commands queued without it).
+
+Not covered: nothing separates manga that already share a folder, and a destination folder that exists on disk but belongs to no manga is not detected. Existing duplicate/empty slugs are repaired by Migration 018.
 
 ## MangaService.UpdateManga overloads (post-Phase-10)
 

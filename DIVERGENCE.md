@@ -1789,6 +1789,10 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 | Folder collision on add | `SeriesPathValidator` rejects | a COMPUTED folder that is taken gets ` [MangaBakaId-<id>]` appended; an explicit path is rejected by `MangaPathValidator` |
 | Existing duplicate slugs | n/a | Migration 018 (data-only, no UNIQUE index) |
 
-**Not done:** no UNIQUE index on `TitleSlug`; PUT/edit and bulk root-folder moves are not guarded; manga that already share a folder are left as they are.
+**Edits and moves (follow-up):** Sonarr validates `Path` with `SeriesPathValidator` on every PUT and queues `BulkMoveSeriesCommand` before `UpdateSeries`, letting the mover recompute `<root>/<GetSeriesFolder>`. Mangarr checks only a path that CHANGES (libraries can already contain shared folders, which must stay editable), id-tags a computed bulk-move folder that is taken, rejects the rest, and queues `BulkMoveMangaCommand` AFTER `UpdateManga` with each item's resolved `DestinationPath` so the files go exactly where the row points.
+
+**Header search alternate titles (follow-up):** the global search read Sonarr's `alternateTitles[].title`, which the manga API never populates; it now searches the `alternativeTitles` + `userAlternativeTitles` string arrays.
+
+**Not done:** no UNIQUE index on `TitleSlug`; manga that already share a folder are left as they are.
 
 *Last updated: 2026-07-01 (quick-260701-e71 — appended the Stax section above for the NEW series-level on-disk Metadata output: the optional `IMetadata.WriteMangaMetadata(Manga)` method + `MetadataBase` no-op default (ComicInfo/CBZ-internal writers unaffected), the `StaxMetadata`/`StaxMetadataSettings` provider pair writing `stax.json` = `{ mangabakaId }` with D-02 self-heal + D-03 skip-when-no-id, and the single `RefreshMangaService` hook covering add + refresh. No DB migration (auto-seeded disabled row) + no frontend change (schema-driven Settings → Metadata). Reintroduces the Sonarr-canonical series-level shape R-14/Phase 30 deferred. All previous trailers preserved verbatim above per historical-accuracy contract.)*
