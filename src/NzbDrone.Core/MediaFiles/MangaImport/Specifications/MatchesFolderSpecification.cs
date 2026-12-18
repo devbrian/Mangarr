@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using NLog;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Manga;
@@ -83,6 +84,35 @@ namespace NzbDrone.Core.MediaFiles.MangaImport.Specifications
             // the comparison is unresolvable.
             if (folderManga == null)
             {
+                // FindByTitle also returns null when SEVERAL manga share the folder's title. The
+                // folder then belongs to one of them: accept only when the file's manga is among
+                // those candidates, so a same-titled folder cannot wave through an unrelated manga.
+                var sameTitle = _mangaService.FindAllByTitle(clean);
+                if (sameTitle != null && sameTitle.Count > 1)
+                {
+                    if (localChapter.Manga == null || sameTitle.Any(m => m.Id == localChapter.Manga.Id))
+                    {
+                        _logger.Debug(
+                            "Folder name '{0}' is shared by {1} manga, one of which the file was parsed as; accepting",
+                            folderName,
+                            sameTitle.Count);
+                        return MangaImportSpecDecision.Accept();
+                    }
+
+                    _logger.Debug(
+                        "File parsed as Manga '{0}' (id={1}) but parent folder '{2}' is shared by other manga (ids {3})",
+                        localChapter.Manga.Title,
+                        localChapter.Manga.Id,
+                        folderName,
+                        string.Join(", ", sameTitle.Select(m => m.Id)));
+
+                    return MangaImportSpecDecision.Reject(
+                        ImportRejectionReason.ChapterUnexpected,
+                        "Chapter for {0} was unexpected considering the {1} folder name",
+                        localChapter.Manga.Title,
+                        folderName);
+                }
+
                 _logger.Debug(
                     "No Manga matched folder name '{0}' (normalized '{1}'), skipping check",
                     folderName,

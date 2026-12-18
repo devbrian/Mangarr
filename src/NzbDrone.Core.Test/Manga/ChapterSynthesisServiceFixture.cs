@@ -717,5 +717,20 @@ namespace NzbDrone.Core.Test.MangaTests
                 .Verify(s => s.SyncChapters(It.IsAny<Manga.Manga>(), It.IsAny<IEnumerable<Chapter>>(), true),
                     Times.Once);
         }
+
+        [Test]
+        public void SynthesizeFromDecisions_ignores_a_release_already_resolved_to_another_manga()
+        {
+            // The release resolved to manga A through its stronger MangaBaka id; it also carries
+            // an AniList id the searched manga shares. It must NOT backfill the searched manga.
+            var ids = new Dictionary<string, object> { { "anilistId", 777 } };
+            var decision = Decision("The Forgotten Field", new[] { 1m }, ids);
+            decision.RemoteChapter.Manga = new Manga.Manga { Id = 99, Title = "The Forgotten Field" };
+
+            Subject.SynthesizeFromDecisions(_searched, new List<MangaDownloadDecision> { decision });
+
+            Mocker.GetMock<IChapterListService>()
+                .Verify(s => s.SyncChapters(It.IsAny<Manga.Manga>(), It.IsAny<IEnumerable<Chapter>>(), It.IsAny<bool>()), Times.Never);
+        }
     }
 }

@@ -4,6 +4,7 @@ using NLog;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Manga;
 using NzbDrone.Core.Parser.Manga.Model;
+using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Profiles.Translations;
 
 namespace NzbDrone.Core.Parser.Manga
@@ -53,6 +54,12 @@ namespace NzbDrone.Core.Parser.Manga
         // to identify which Manga the release belongs to.
         NzbDrone.Core.Manga.Manga GetManga(string title);
 
+        // Find the Manga a release belongs to by the series tracker IDs the release carries
+        // (MangaBaka → MangaDex → AniList → MyAnimeList). IDs are the only thing that tells two
+        // same-titled series apart, so callers try this BEFORE GetManga(title). Returns null
+        // when the release carries no ID or none of them is in the library.
+        NzbDrone.Core.Manga.Manga GetMangaByReleaseIds(ReleaseInfo release);
+
         // Resolve a parsed release into a RemoteChapter against the local DB.
         // Returns null when manga is null (D-03 contract — caller is expected
         // to short-circuit and skip the release).
@@ -90,6 +97,58 @@ namespace NzbDrone.Core.Parser.Manga
             _translationProfileService = translationProfileService;
             _configService = configService;
             _logger = logger;
+        }
+
+        public NzbDrone.Core.Manga.Manga GetMangaByReleaseIds(ReleaseInfo release)
+        {
+            var ids = ReleaseSeriesIds.From(release);
+            if (!ids.HasAny)
+            {
+                return null;
+            }
+
+            // MangaBaka first: it is the library's primary, UNIQUE-indexed series id, so it is
+            // the most reliable discriminator. The others follow in metadata-source order.
+            NzbDrone.Core.Manga.Manga hit = null;
+
+            if (ids.MangaBakaId.HasValue)
+            {
+                hit = _mangaService.FindByMangaBakaId(ids.MangaBakaId.Value);
+            }
+
+            if (hit == null && ids.MangaDexId.HasValue)
+            {
+                hit = _mangaService.FindByMangaDexId(ids.MangaDexId.Value);
+            }
+
+            if (hit == null && ids.AniListId.HasValue)
+            {
+                hit = _mangaService.FindByAniListId(ids.AniListId.Value);
+            }
+
+            if (hit == null && ids.MalId.HasValue)
+            {
+                hit = _mangaService.FindByMalId(ids.MalId.Value);
+            }
+
+            // A hit found through a weaker id that disagrees on a stronger one (the AniList id
+            // matches but the MangaBaka id is a different series) is not this release's series.
+            if (hit != null && !ids.Matches(hit))
+            {
+                return null;
+            }
+
+            if (hit != null)
+            {
+                _logger.Trace(
+                    "MangaParsingService.GetMangaByReleaseIds: release '{0}' ({1}) -> Manga '{2}' (id={3})",
+                    release.Title,
+                    ids,
+                    hit.Title,
+                    hit.Id);
+            }
+
+            return hit;
         }
 
         public NzbDrone.Core.Manga.Manga GetManga(string title)
@@ -166,6 +225,21 @@ namespace NzbDrone.Core.Parser.Manga
                 return hit;
             }
 
+            // Two or more library manga share this exact title. A title alone cannot say which
+            // one the release belongs to, so stop here — do NOT fall through to the alternate
+            // title / inexact strategies, which could hand the release to yet another manga.
+            // Releases that carry series IDs never get this far (GetMangaByReleaseIds).
+            var sameTitle = _mangaService.FindAllByTitle(clean);
+            if (sameTitle != null && sameTitle.Count > 1)
+            {
+                _logger.Debug(
+                    "MangaParsingService.GetManga: title '{0}' is shared by {1} manga (ids {2}); cannot resolve by title alone",
+                    clean,
+                    sameTitle.Count,
+                    string.Join(", ", sameTitle.Select(m => m.Id)));
+                return null;
+            }
+
             // Strategy 1b: exact CleanTitle match on the RAW (un-re-parsed) input title, tried
             // ONLY after Strategy 1 misses so the common path never pays for this extra lookup
             // (PR #408 CodeRabbit review — GetManga runs per release, and a full release title
@@ -197,6 +271,19 @@ namespace NzbDrone.Core.Parser.Manga
                         rawHit.Title,
                         rawHit.Id);
                     return rawHit;
+                }
+
+                // Same rule as Strategy 1: a raw title shared by several manga is unresolved,
+                // and must not fall through to the alternate-title / inexact strategies.
+                var sameRawTitle = _mangaService.FindAllByTitle(rawClean);
+                if (sameRawTitle != null && sameRawTitle.Count > 1)
+                {
+                    _logger.Debug(
+                        "MangaParsingService.GetManga: raw title '{0}' is shared by {1} manga (ids {2}); cannot resolve by title alone",
+                        rawClean,
+                        sameRawTitle.Count,
+                        string.Join(", ", sameRawTitle.Select(m => m.Id)));
+                    return null;
                 }
             }
 

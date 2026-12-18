@@ -5,6 +5,7 @@ using NLog;
 using NzbDrone.Core.DecisionEngine.Manga;
 using NzbDrone.Core.Parser.Manga;
 using NzbDrone.Core.Parser.Manga.Model;
+using NzbDrone.Core.Parser.Model;
 
 namespace NzbDrone.Core.Manga
 {
@@ -318,10 +319,25 @@ namespace NzbDrone.Core.Manga
 
             // ID branch (authoritative). Defensive parse — the gateway is untrusted upstream;
             // never throw on a malformed value.
-            var ids = remote.Release?.Ids;
-            if (ids != null && IdsMatch(ids, searched))
+            // The decision maker already resolved the release to another library manga (by its
+            // stronger series ID or its title): it does not belong to the searched one, even if
+            // a weaker ID (a shared AniList/MAL entry) also matches the searched manga.
+            if (remote.Manga != null && remote.Manga.Id != searched.Id)
+            {
+                return false;
+            }
+
+            var ids = ReleaseSeriesIds.From(remote.Release);
+            if (ids.Matches(searched))
             {
                 return true;
+            }
+
+            // The release names a different series (same kind of ID, different value): a shared
+            // title must not attribute it to the searched manga.
+            if (ids.ConflictsWith(searched))
+            {
+                return false;
             }
 
             // EXACT-title branch.
@@ -337,44 +353,16 @@ namespace NzbDrone.Core.Manga
                 return false;
             }
 
-            var hit = _mangaService.FindByTitle(clean) ?? _mangaService.FindByAlternativeTitle(clean);
+            // FindByTitle returns null when several manga share the title; without a matching
+            // ID that is not enough to attribute the release.
+            var hit = _mangaService.FindByTitle(clean);
+            if (hit == null && _mangaService.FindAllByTitle(clean)?.Count > 1)
+            {
+                return false;
+            }
+
+            hit ??= _mangaService.FindByAlternativeTitle(clean);
             return hit != null && hit.Id == searched.Id;
-        }
-
-        private static bool IdsMatch(IDictionary<string, object> ids, Manga searched)
-        {
-            // Case-insensitive key lookup; frozen gateway keys are mangadexId / anilistId / malId.
-            string Get(string key)
-            {
-                var pair = ids.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase));
-                return pair.Value?.ToString();
-            }
-
-            var mangaDexRaw = Get("mangadexId");
-            if (searched.MangaDexId.HasValue
-                && Guid.TryParse(mangaDexRaw, out var mangaDexId)
-                && mangaDexId == searched.MangaDexId.Value)
-            {
-                return true;
-            }
-
-            var aniListRaw = Get("anilistId");
-            if (searched.AniListId.HasValue
-                && int.TryParse(aniListRaw, out var aniListId)
-                && aniListId == searched.AniListId.Value)
-            {
-                return true;
-            }
-
-            var malRaw = Get("malId");
-            if (searched.MalId.HasValue
-                && int.TryParse(malRaw, out var malId)
-                && malId == searched.MalId.Value)
-            {
-                return true;
-            }
-
-            return false;
         }
 
         // (4) Monitor policy — synthesis OWNS this decision. Do NOT delegate to the add-time

@@ -52,5 +52,9 @@ namespace NzbDrone.Core.Indexers.Gateway.Responses
         public int? Votes { get; set; }
 
         public Dictionary<string, object> Ids { get; set; }
+
+        // Series-level tracker IDs (bare ID/slug strings, never URLs): anilist, myAnimeList,
+        // mangaBaka, mangaDex, … Nullable — only sources that expose tracker links send it.
+        public Dictionary<string, object> ExternalLinks { get; set; }
     }
 }

@@ -97,6 +97,11 @@ namespace NzbDrone.Core.Manga
             return _mangaRepository.FindByTitle(title);
         }
 
+        public List<Manga> FindAllByTitle(string title)
+        {
+            return _mangaRepository.FindAllByTitle(title);
+        }
+
         // Phase 8 audit gap-02 (SeriesService-vs-MangaService.md): year-disambiguating
         // overload mirrors Tv/SeriesService.FindByTitle(string, int) at line 158-161.
         // Same-title collisions on the manga axis (remakes, alternative scanlations)

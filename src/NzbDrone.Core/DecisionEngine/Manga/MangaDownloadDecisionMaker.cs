@@ -168,7 +168,33 @@ namespace NzbDrone.Core.DecisionEngine.Manga
                         // MangaSpecification (already wired) does its designed Id-cross-check job
                         // on the resulting RemoteChapter.Manga.
                         var searchCriteria = info?.MangaSearchCriteria;
-                        var manga = _parsingService.GetManga(parsedChapterInfo.MangaTitle);
+
+                        // Series IDs first: the gateway reports the tracker IDs (MangaBaka /
+                        // MangaDex / AniList / MAL) of each release's series, and they are the
+                        // only thing that tells two same-titled series apart. Title matching is
+                        // the fallback for releases without usable IDs — and a title match is
+                        // dropped when the release's IDs name a DIFFERENT series than the manga
+                        // the title resolved to (same title, other series).
+                        var manga = _parsingService.GetMangaByReleaseIds(report);
+                        var idsNameAnotherSeries = false;
+
+                        if (manga == null)
+                        {
+                            manga = _parsingService.GetManga(parsedChapterInfo.MangaTitle);
+
+                            var releaseIds = ReleaseSeriesIds.From(report);
+                            if (manga != null && releaseIds.ConflictsWith(manga))
+                            {
+                                _logger.Debug(
+                                    "Release '{0}' matches manga '{1}' (id={2}) by title, but its series IDs ({3}) belong to a different series; not attributing it.",
+                                    report.Title,
+                                    manga.Title,
+                                    manga.Id,
+                                    releaseIds);
+                                idsNameAnotherSeries = true;
+                                manga = null;
+                            }
+                        }
 
                         // GH #118 observability — surface cross-manga GetManga resolutions on
                         // the search path. When the parsed release title resolves to a different
@@ -208,7 +234,9 @@ namespace NzbDrone.Core.DecisionEngine.Manga
                             };
                             decision = new MangaDownloadDecision(
                                 remoteChapter,
-                                new DownloadRejection(DownloadRejectionReason.UnknownSeries, "Unknown Manga"));
+                                new DownloadRejection(
+                                    DownloadRejectionReason.UnknownSeries,
+                                    idsNameAnotherSeries ? "Unknown Manga (release IDs belong to a different series with the same title)" : "Unknown Manga"));
                         }
                         else
                         {
