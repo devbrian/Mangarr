@@ -23,7 +23,7 @@ namespace NzbDrone.Core.Organizer
             // Phase 5 D-13 + D-16 — Komga preset defaults seeded on first run.
             // Locked by 05-RESEARCH.md Pattern 5 templates + 05-CONTEXT.md item 13.
             StandardChapterFormat = "{Manga.Title} - Chapter {Chapter.Number:000}",
-            MangaFolderFormat = "{Manga.Title}",
+            MangaFolderFormat = Manga.MangaNamingPresets.DefaultMangaFolderFormat,
             RenameChapters = false
         };
 

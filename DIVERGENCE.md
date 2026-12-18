@@ -1773,4 +1773,22 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 
 **Fixed in the same change (not suppressed):** `System.Security.Cryptography.Pkcs` pinned to 10.0.16 in `Mangarr.Core.csproj` (transitive via MailKit/MimeKit and Microsoft.Data.SqlClient; GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7), and `Microsoft.AspNetCore.SignalR.Client` 10.0.7 -> 10.0.16 in `Mangarr.Integration.Test.csproj` (GHSA-334f-vvp4-7g6p).
 
+## Manga naming tokens, id-tagged default folder, slug + folder uniqueness (2026-12-17)
+
+**Scope:** `Organizer/Manga/`, `Manga/AddMangaService.cs`, `Manga/AddMangaValidator.cs`, Migration 018, naming settings UI.
+
+**Why the manga domain forces this:** Sonarr can treat a series title (with year) as effectively unique and takes `TitleSlug` pre-made from SkyHook. Manga titles are not unique — unrelated series share a title — and no metadata source supplies a slug, so a title-only folder or slug collides in practice.
+
+| Area | Sonarr | Mangarr |
+|------|--------|---------|
+| Default folder format | `{Series TitleYear}` | `{Manga.Title} [MangaBakaId-{MangaBakaId}]` (every preset + `NamingConfig.Default`); fresh installs only |
+| Empty id token inside a literal bracket group | n/a (TVDB id always present) | a `[...]` / `(...)` group made only of id tokens is dropped when none of them has a value |
+| Id tokens | `{TvdbId}` etc. | `{MangaBakaId}` added; all four id tokens resolve bare and as `{Manga.XxxId}` |
+| `CleanTitle` / `TitleFirstCharacter` tokens | `FileNameBuilder` | re-ported into `MangaFileNameBuilder` (handlers were lost with the TV builder) |
+| `TitleSlug` on add | supplied by SkyHook; `SeriesTitleSlugValidator` rejects a duplicate | derived from the title; a taken or empty slug gets the source id appended, then `MangaTitleSlugValidator` runs |
+| Folder collision on add | `SeriesPathValidator` rejects | a COMPUTED folder that is taken gets ` [MangaBakaId-<id>]` appended; an explicit path is rejected by `MangaPathValidator` |
+| Existing duplicate slugs | n/a | Migration 018 (data-only, no UNIQUE index) |
+
+**Not done:** no UNIQUE index on `TitleSlug`; PUT/edit and bulk root-folder moves are not guarded; manga that already share a folder are left as they are.
+
 *Last updated: 2026-07-01 (quick-260701-e71 — appended the Stax section above for the NEW series-level on-disk Metadata output: the optional `IMetadata.WriteMangaMetadata(Manga)` method + `MetadataBase` no-op default (ComicInfo/CBZ-internal writers unaffected), the `StaxMetadata`/`StaxMetadataSettings` provider pair writing `stax.json` = `{ mangabakaId }` with D-02 self-heal + D-03 skip-when-no-id, and the single `RefreshMangaService` hook covering add + refresh. No DB migration (auto-seeded disabled row) + no frontend change (schema-driven Settings → Metadata). Reintroduces the Sonarr-canonical series-level shape R-14/Phase 30 deferred. All previous trailers preserved verbatim above per historical-accuracy contract.)*

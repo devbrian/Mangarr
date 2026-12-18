@@ -142,6 +142,152 @@ namespace NzbDrone.Core.Test.OrganizerTests.Manga
         }
 
         [Test]
+        public void Resolves_Manga_MangaBakaId_token()
+        {
+            _namingConfig.StandardChapterFormat = "{Manga.MangaBakaId}";
+            _manga.MangaBakaId = 4321;
+
+            var name = Subject.BuildFileName(SingleChapter(1), _manga);
+
+            name.Should().Be("4321");
+        }
+
+        // The naming-token picker inserts the bare spellings, so they must resolve too.
+        [TestCase("{MangaDexId}", "d8a959f7-1111-2222-3333-444455556666")]
+        [TestCase("{MalId}", "12345")]
+        [TestCase("{AniListId}", "67890")]
+        [TestCase("{MangaBakaId}", "4321")]
+        public void Resolves_bare_id_tokens(string format, string expected)
+        {
+            _namingConfig.StandardChapterFormat = format;
+            _manga.MangaDexId = Guid.Parse("d8a959f7-1111-2222-3333-444455556666");
+            _manga.MalId = 12345;
+            _manga.AniListId = 67890;
+            _manga.MangaBakaId = 4321;
+
+            var name = Subject.BuildFileName(SingleChapter(1), _manga);
+
+            name.Should().Be(expected);
+        }
+
+        [Test]
+        public void GetMangaFolder_resolves_MangaBakaId_token()
+        {
+            _namingConfig.MangaFolderFormat = "{Manga.Title} [mangabaka-{MangaBakaId}]";
+            _manga.MangaBakaId = 4321;
+
+            var folder = Subject.GetMangaFolder(_manga);
+
+            folder.Should().Be($"{_manga.Title} [mangabaka-4321]");
+        }
+
+        [Test]
+        public void GetMangaFolder_default_format_tags_folder_with_MangaBakaId()
+        {
+            _namingConfig.MangaFolderFormat = MangaNamingPresets.DefaultMangaFolderFormat;
+            _manga.MangaBakaId = 4321;
+
+            Subject.GetMangaFolder(_manga).Should().Be("Solo Leveling [MangaBakaId-4321]");
+        }
+
+        [Test]
+        public void GetMangaFolder_default_format_drops_the_id_group_without_a_MangaBakaId()
+        {
+            _namingConfig.MangaFolderFormat = MangaNamingPresets.DefaultMangaFolderFormat;
+            _manga.MangaBakaId = null;
+
+            Subject.GetMangaFolder(_manga).Should().Be("Solo Leveling");
+        }
+
+        [TestCase("{Manga.Title} (al-{AniListId})", "Solo Leveling")]
+        [TestCase("{Manga.Title} [{MangaBakaId}] [mal-{MalId}]", "Solo Leveling [4321]")]
+        [TestCase("{Manga.Title} - {MalId}", "Solo Leveling -")]
+        [TestCase("{Manga.Title} [{MalId}-MAL]", "Solo Leveling")]
+        [TestCase("{Manga.Title} [{MalId} {AniListId}]", "Solo Leveling")]
+        [TestCase("{Manga.Title} [mb-{MangaBakaId} mal-{MalId}]", "Solo Leveling [mb-4321 mal-]")]
+        public void GetMangaFolder_drops_only_the_bracket_group_of_an_empty_id(string format, string expected)
+        {
+            _namingConfig.MangaFolderFormat = format;
+            _manga.MangaBakaId = 4321;
+            _manga.MalId = null;
+            _manga.AniListId = null;
+
+            Subject.GetMangaFolder(_manga).Should().Be(expected);
+        }
+
+        [Test]
+        public void Title_containing_brackets_is_not_mistaken_for_an_empty_id_group()
+        {
+            _namingConfig.MangaFolderFormat = MangaNamingPresets.DefaultMangaFolderFormat;
+            _manga.Title = "Re:Monster [Official]";
+            _manga.MangaBakaId = null;
+
+            Subject.GetMangaFolder(_manga).Should().Be("Re-Monster [Official]");
+        }
+
+        [Test]
+        public void GetMangaFolder_drops_MangaBakaId_token_when_id_is_missing()
+        {
+            _namingConfig.MangaFolderFormat = "{Manga.Title}{ [MangaBakaId]}";
+            _manga.MangaBakaId = null;
+
+            var folder = Subject.GetMangaFolder(_manga);
+
+            folder.Should().Be(_manga.Title);
+        }
+
+        [TestCase("Frieren: Beyond Journey's End", "Frieren Beyond Journeys End")]
+        [TestCase("Spy & Family", "Spy and Family")]
+        [TestCase("Fate/Zero", "Fate Zero")]
+        [TestCase("Pokémon (Special)", "Pokemon Special")]
+        [TestCase("Solo Leveling", "Solo Leveling")]
+        public void GetMangaFolder_resolves_Manga_CleanTitle_token(string title, string expected)
+        {
+            _namingConfig.MangaFolderFormat = "{Manga CleanTitle}";
+            _manga.Title = title;
+
+            Subject.GetMangaFolder(_manga).Should().Be(expected);
+        }
+
+        [TestCase("Solo Leveling", "S")]
+        [TestCase("The Promised Neverland", "P")]
+        [TestCase("élite", "E")]
+        [TestCase("20th Century Boys", "2")]
+        [TestCase("\"Oshi no Ko\"", "O")]
+        [TestCase("...", "_")]
+        public void GetMangaFolder_resolves_Manga_TitleFirstCharacter_token(string title, string expected)
+        {
+            _namingConfig.MangaFolderFormat = "{Manga TitleFirstCharacter}";
+            _manga.Title = title;
+
+            Subject.GetMangaFolder(_manga).Should().Be(expected);
+        }
+
+        [Test]
+        public void Resolves_Chapter_CleanTitle_token()
+        {
+            _namingConfig.StandardChapterFormat = "{Chapter CleanTitle}";
+            var chapters = SingleChapter(1);
+            chapters[0].Title = "What's Next? (Part 1)";
+
+            var name = Subject.BuildFileName(chapters, _manga);
+
+            name.Should().Be("Whats Next Part 1");
+        }
+
+        [Test]
+        public void CleanTitle_tokens_render_empty_when_title_is_missing()
+        {
+            _namingConfig.StandardChapterFormat = "{Manga.Title}{ - Chapter CleanTitle}";
+            var chapters = SingleChapter(1);
+            chapters[0].Title = null;
+
+            var name = Subject.BuildFileName(chapters, _manga);
+
+            name.Should().Be("Solo Leveling");
+        }
+
+        [Test]
         public void Resolves_ScanlationGroup_token_from_release()
         {
             _namingConfig.StandardChapterFormat = "[{ScanlationGroup}]";

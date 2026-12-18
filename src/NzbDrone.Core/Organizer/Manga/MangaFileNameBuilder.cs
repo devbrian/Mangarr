@@ -35,6 +35,34 @@ namespace NzbDrone.Core.Organizer.Manga
             @"(?<chapter>\{chapter(?:\:0+(?:\.0+)?)?})",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // {Manga CleanTitle} / {Chapter CleanTitle} / {Manga TitleFirstCharacter} — ported from
+        // Sonarr's FileNameBuilder (ScenifyRemoveChars / ScenifyReplaceChars / TitlePrefixRegex),
+        // which was deleted with the TV FileNameBuilder in Phase 15 while the UI kept the tokens.
+        private static readonly Regex ScenifyRemoveChars = new Regex(
+            @"(?<=\s)(,|<|>|\/|\\|;|:|'|""|\||`|’|~|!|\?|@|$|%|^|\*|-|_|=){1}(?=\s)|('|`|’|:|\?|,)(?=(?:(?:s|m|t|ve|ll|d|re)\s)|\s|$)|(\(|\)|\[|\]|\{|\})",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly Regex ScenifyReplaceChars = new Regex(@"[\/]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex TitlePrefixRegex = new Regex(@"^(The|An|A) (.+)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex CollapseWhitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
+
+        // A literal bracket group in the FORMAT whose only tokens are id tokens, e.g. the
+        // " [MangaBakaId-{MangaBakaId}]" of the default folder format. When none of its ids has a
+        // value the whole group is dropped, so the folder is "Title" rather than
+        // "Title [MangaBakaId-]". Matched against the format, before substitution, so brackets
+        // that are part of a title are never touched.
+        private static readonly Regex IdGroupRegex = new Regex(
+            @"\s*[\[(](?<body>[^\[\](){}]*(?:\{[^{}]+\}[^\[\](){}]*)+)[\])]",
+            RegexOptions.Compiled);
+
+        private static readonly HashSet<string> IdTokens = new HashSet<string>
+        {
+            "manga.mangadexid", "mangadexid",
+            "manga.malid", "malid",
+            "manga.anilistid", "anilistid",
+            "manga.mangabakaid", "mangabakaid"
+        };
+
         private static readonly Regex FileNameCleanupRegex = new Regex(@"([- ._])(\1)+", RegexOptions.Compiled);
         private static readonly Regex TrimSeparatorsRegex = new Regex(@"[- ._]+$", RegexOptions.Compiled);
 
@@ -145,6 +173,8 @@ namespace NzbDrone.Core.Organizer.Manga
             // token. Lazy avoids paying the cost for patterns with zero media-info tokens.
             var mediaInfo = new Lazy<ChapterMediaInfo>(() => GetChapterFileMediaInfo(chapters));
 
+            pattern = IdGroupRegex.Replace(pattern, group => HasOnlyEmptyIdTokens(group.Groups["body"].Value, manga) ? string.Empty : group.Value);
+
             return TitleRegex.Replace(pattern, match =>
             {
                 if (match.Groups["escaped"].Success)
@@ -171,6 +201,20 @@ namespace NzbDrone.Core.Organizer.Manga
 
                 return prefix + resolved + suffix;
             });
+        }
+
+        // True when every token in the group is an id token and none of them has a value.
+        // A group that mixes in any other token, or has at least one id present, is kept.
+        private bool HasOnlyEmptyIdTokens(string groupBody, MangaModel manga)
+        {
+            var tokens = TitleRegex.Matches(groupBody)
+                .Where(m => !m.Groups["escaped"].Success)
+                .Select(m => NormalizeToken(m.Groups["token"].Value.ToLowerInvariant()))
+                .ToList();
+
+            return tokens.Count > 0 &&
+                   tokens.All(t => IdTokens.Contains(t) &&
+                                   ResolveTokenValue(t, string.Empty, manga, chapters: null, release: null, mediaInfo: null).IsNullOrWhiteSpace());
         }
 
         private static string NormalizeToken(string token)
@@ -200,20 +244,41 @@ namespace NzbDrone.Core.Organizer.Manga
                 case "manga.title":
                     return manga?.Title;
 
+                case "manga.cleantitle":
+                    return CleanTitle(manga?.Title);
+
+                case "manga.titlefirstcharacter":
+                    return TitleFirstCharacter(manga?.Title);
+
+                // The bare `{MangaDexId}` / `{MalId}` / `{AniListId}` / `{MangaBakaId}` spellings are
+                // what the naming-token picker (MangaNamingModal.tsx) inserts, so they must resolve
+                // alongside the `{Manga.XxxId}` forms.
                 case "manga.mangadexid":
+                case "mangadexid":
                     return manga?.MangaDexId?.ToString();
 
                 case "manga.malid":
+                case "malid":
                     return manga?.MalId?.ToString(CultureInfo.InvariantCulture);
 
                 case "manga.anilistid":
+                case "anilistid":
                     return manga?.AniListId?.ToString(CultureInfo.InvariantCulture);
+
+                case "manga.mangabakaid":
+                case "mangabakaid":
+                    // MangaBaka-added titles may carry no MangaDex/MAL/AniList cross-link, so this
+                    // is the only id token guaranteed to resolve for them.
+                    return manga?.MangaBakaId?.ToString(CultureInfo.InvariantCulture);
 
                 case "chapter.number":
                     return FormatChapterNumber(chapters?.FirstOrDefault()?.ChapterNumber, formatSpec);
 
                 case "chapter.title":
                     return chapters?.FirstOrDefault()?.Title;
+
+                case "chapter.cleantitle":
+                    return CleanTitle(chapters?.FirstOrDefault()?.Title);
 
                 case "scanlationgroup":
                 case "scanlation.group":
@@ -260,6 +325,53 @@ namespace NzbDrone.Core.Organizer.Manga
                 default:
                     return null;   // unknown token — silently dropped (Sonarr precedent)
             }
+        }
+
+        // Sonarr FileNameBuilder.CleanTitle semantics: "&" -> "and", "/" -> space, drop stray
+        // punctuation and brackets, strip diacritics. Whitespace is collapsed here because
+        // GetMangaFolder does not run the duplicate-separator tidy that BuildFileName does.
+        private static string CleanTitle(string title)
+        {
+            if (title.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            title = title.Replace("&", "and");
+            title = ScenifyReplaceChars.Replace(title, " ");
+            title = ScenifyRemoveChars.Replace(title, string.Empty);
+            title = CollapseWhitespaceRegex.Replace(title, " ").Trim();
+
+            return title.RemoveDiacritics();
+        }
+
+        // Sonarr FileNameBuilder.TitleFirstCharacter semantics: skip a leading article, then take
+        // the first of the first two characters that is a letter or digit (upper-cased, diacritics
+        // stripped); "_" when neither is.
+        private static string TitleFirstCharacter(string title)
+        {
+            if (title.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            title = title.Trim();
+
+            var prefixMatch = TitlePrefixRegex.Match(title);
+            if (prefixMatch.Success)
+            {
+                title = prefixMatch.Groups[2].Value.Trim();
+            }
+
+            foreach (var c in title.Take(2))
+            {
+                if (char.IsLetterOrDigit(c))
+                {
+                    return c.ToString().ToUpperInvariant().RemoveDiacritics()[0].ToString();
+                }
+            }
+
+            return "_";
         }
 
         // Pitfall 7 mitigation — use C# canonical IFormattable.ToString with InvariantCulture.

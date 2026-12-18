@@ -16,31 +16,37 @@ namespace NzbDrone.Core.Organizer.Manga
 
     public static class MangaNamingPresets
     {
-        // Locked per 05-RESEARCH.md Pattern 5 — DO NOT change template strings without revisiting Phase 5 discuss-phase signoff.
+        // Title alone is not unique — different manga routinely share a title — so the default
+        // folder carries the MangaBaka id. The id group is dropped for a manga that has no
+        // MangaBaka id (see MangaFileNameBuilder.EmptyIdGroupRegex).
+        public const string DefaultMangaFolderFormat = "{Manga.Title} [MangaBakaId-{MangaBakaId}]";
+
+        // Chapter templates locked per 05-RESEARCH.md Pattern 5 — DO NOT change them without revisiting Phase 5 discuss-phase signoff.
+        // The folder template is shared by every preset (DefaultMangaFolderFormat).
         public static readonly IReadOnlyList<MangaNamingPreset> All = new[]
         {
             new MangaNamingPreset(
                 Name: "Komga",
                 StandardChapterFormat: "{Manga.Title} - Chapter {Chapter.Number:000}",
-                MangaFolderFormat: "{Manga.Title}",
+                MangaFolderFormat: DefaultMangaFolderFormat,
                 Description: "Komga default — flat manga folders; series-folder + chapter-file naming. Reader scans 1 level deep into manga folders. 3-digit padding handles up to 999 chapters cleanly."),
 
             new MangaNamingPreset(
                 Name: "Kavita",
                 StandardChapterFormat: "{Manga.Title} Ch.{Chapter.Number:0000}",
-                MangaFolderFormat: "{Manga.Title}",
+                MangaFolderFormat: DefaultMangaFolderFormat,
                 Description: "Kavita default — uses 'Ch.NNNN' marker (4-digit padding); flat manga folders. Kavita parser explicitly tested against this shape."),
 
             new MangaNamingPreset(
                 Name: "ComicRack",
                 StandardChapterFormat: "{Manga.Title} #{Chapter.Number:000}",
-                MangaFolderFormat: "{Manga.Title}",
+                MangaFolderFormat: DefaultMangaFolderFormat,
                 Description: "ComicRack legacy convention — '#NNN' issue marker; flat manga folders. 3-digit padding aligns with Komga template for consistency."),
 
             new MangaNamingPreset(
                 Name: "Custom",
                 StandardChapterFormat: "{Manga.Title} - Chapter {Chapter.Number:000}",
-                MangaFolderFormat: "{Manga.Title}",
+                MangaFolderFormat: DefaultMangaFolderFormat,
                 Description: "Starting point for custom templates. Edit fields freely.")
         };
 
