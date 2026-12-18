@@ -520,10 +520,20 @@ namespace NzbDrone.Core.Test.MangaParserTests
         }
 
         [Test]
-        public void GetMangaByReleaseIds_returns_null_without_ids_or_library_match()
+        public void GetMangaByReleaseIds_returns_null_for_a_release_without_ids()
         {
             Subject.GetMangaByReleaseIds(new NzbDrone.Core.Parser.Model.ReleaseInfo { Title = "Shaman - Chapter 1" }).Should().BeNull();
+        }
+
+        [Test]
+        public void GetMangaByReleaseIds_returns_null_when_no_library_manga_has_the_id()
+        {
             Subject.GetMangaByReleaseIds(ReleaseWithLinks(("mangaBaka", "5001"))).Should().BeNull();
+        }
+
+        [Test]
+        public void GetMangaByReleaseIds_returns_null_for_a_null_release()
+        {
             Subject.GetMangaByReleaseIds(null).Should().BeNull();
         }
 
@@ -546,6 +556,30 @@ namespace NzbDrone.Core.Test.MangaParserTests
             Subject.GetManga("Shaman - Chapter 1 [en]").Should().BeNull();
 
             Mocker.GetMock<IMangaService>().Verify(s => s.FindByAlternativeTitle(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void GetManga_returns_null_when_the_raw_title_is_shared_by_several_manga()
+        {
+            // The raw input normalizes to a full arc title two manga share; the re-parse truncates
+            // it to a base title another manga owns as an alternate title. That manga must not win.
+            const string arcTitle = "Re:ZERO -Starting Life in Another World-, Chapter 2: A Week at the Mansion";
+            const string arcClean = "rezero starting life in another world chapter 2 a week at the mansion";
+
+            var mangaService = Mocker.GetMock<IMangaService>();
+
+            mangaService.Setup(s => s.FindAllByTitle(arcClean))
+                .Returns(new List<NzbDrone.Core.Manga.Manga>
+                {
+                    ShortTitleManga(arcTitle, arcClean),
+                    ShortTitleManga(arcTitle, arcClean)
+                });
+            mangaService.Setup(s => s.FindByAlternativeTitle(It.IsAny<string>()))
+                .Returns(ShortTitleManga("Another", "another"));
+
+            Subject.GetManga(arcTitle).Should().BeNull();
+
+            mangaService.Verify(s => s.FindByAlternativeTitle(It.IsAny<string>()), Times.Never());
         }
     }
 }

@@ -272,6 +272,19 @@ namespace NzbDrone.Core.Parser.Manga
                         rawHit.Id);
                     return rawHit;
                 }
+
+                // Same rule as Strategy 1: a raw title shared by several manga is unresolved,
+                // and must not fall through to the alternate-title / inexact strategies.
+                var sameRawTitle = _mangaService.FindAllByTitle(rawClean);
+                if (sameRawTitle != null && sameRawTitle.Count > 1)
+                {
+                    _logger.Debug(
+                        "MangaParsingService.GetManga: raw title '{0}' is shared by {1} manga (ids {2}); cannot resolve by title alone",
+                        rawClean,
+                        sameRawTitle.Count,
+                        string.Join(", ", sameRawTitle.Select(m => m.Id)));
+                    return null;
+                }
             }
 
             // Strategy 2: alt-title match. Mangarr's analog of Sonarr's

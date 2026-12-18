@@ -319,6 +319,14 @@ namespace NzbDrone.Core.Manga
 
             // ID branch (authoritative). Defensive parse — the gateway is untrusted upstream;
             // never throw on a malformed value.
+            // The decision maker already resolved the release to another library manga (by its
+            // stronger series ID or its title): it does not belong to the searched one, even if
+            // a weaker ID (a shared AniList/MAL entry) also matches the searched manga.
+            if (remote.Manga != null && remote.Manga.Id != searched.Id)
+            {
+                return false;
+            }
+
             var ids = ReleaseSeriesIds.From(remote.Release);
             if (ids.Matches(searched))
             {
