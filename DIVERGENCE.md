@@ -1765,4 +1765,12 @@ This reintroduces the **Sonarr-canonical series-level on-disk metadata write sha
 - `src/NzbDrone.Core/Metadata/CLAUDE.md` — Key Files rows + the `WriteMangaMetadata` pattern note + the updated R-14 "DONE for series-level shape" divergence note.
 - DIVERGENCE.md Phase 30 Plan 30-04 — the R-14 `IMetadata` manga-shape divergence this entry closes (for the series-level shape).
 
+## NuGet audit: ImageSharp advisories suppressed (2026-12-17)
+
+**Scope:** build configuration only. `src/Directory.Build.props` gains six `NuGetAuditSuppress` items for the `SixLabors.ImageSharp` 3.1.12 advisories (GHSA-gwg2-r3hj-4w44, GHSA-j3p4-wp97-rph4, GHSA-j9gm-c75j-xc9q, GHSA-jjfr-hcj7-qf5w, GHSA-v76p-62qx-wwq2, GHSA-wmxv-xphr-5c9g).
+
+**Why:** all six are fixed in ImageSharp 3.2.0, but 3.2.0+ ships a build-time license check that fails Release builds without a Six Labors license key. The package stays on 3.1.12 (the version upstream Sonarr uses) and the advisories are suppressed so NuGet audit under `TreatWarningsAsErrors` stops failing every build. The vulnerabilities themselves remain unpatched until ImageSharp is upgraded (with a license key) or replaced.
+
+**Fixed in the same change (not suppressed):** `System.Security.Cryptography.Pkcs` pinned to 10.0.16 in `Mangarr.Core.csproj` (transitive via MailKit/MimeKit and Microsoft.Data.SqlClient; GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7), and `Microsoft.AspNetCore.SignalR.Client` 10.0.7 -> 10.0.16 in `Mangarr.Integration.Test.csproj` (GHSA-334f-vvp4-7g6p).
+
 *Last updated: 2026-07-01 (quick-260701-e71 — appended the Stax section above for the NEW series-level on-disk Metadata output: the optional `IMetadata.WriteMangaMetadata(Manga)` method + `MetadataBase` no-op default (ComicInfo/CBZ-internal writers unaffected), the `StaxMetadata`/`StaxMetadataSettings` provider pair writing `stax.json` = `{ mangabakaId }` with D-02 self-heal + D-03 skip-when-no-id, and the single `RefreshMangaService` hook covering add + refresh. No DB migration (auto-seeded disabled row) + no frontend change (schema-driven Settings → Metadata). Reintroduces the Sonarr-canonical series-level shape R-14/Phase 30 deferred. All previous trailers preserved verbatim above per historical-accuracy contract.)*

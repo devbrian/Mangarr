@@ -179,7 +179,7 @@ jobs:
 
   unit_test_postgres:
     needs: backend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: ubuntu-latest (26.04) drops apt-key, which action-setup-postgres@v8 needs
     strategy:
       fail-fast: false
       matrix:
@@ -195,7 +195,7 @@ jobs:
       - name: Test
         uses: ./.github/actions/test
         with:
-          os: ubuntu-latest
+          os: ubuntu-24.04
           artifact: tests-linux-x64
           pattern: Mangarr.*.Test.dll
           # CI-infra F2 fix (ci-test-jobs-latent-faults): see unit_test job above.
@@ -233,7 +233,7 @@ jobs:
   automation_test_pr_smoke:
     needs: [prepare, backend, frontend]
     if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: Playwright 1.59.1 has no Chromium for ubuntu 26.04
     timeout-minutes: 10                   # ~5 min target per D-14, 2× headroom
     steps:
       - name: Check out
@@ -263,7 +263,7 @@ jobs:
         id: automation_test
         uses: ./.github/actions/test
         with:
-          os: ubuntu-latest
+          os: ubuntu-24.04
           artifact: tests-linux-x64
           pattern: Mangarr.*.Test.dll
           filter: TestCategory=AutomationTest&TestCategory=PRSmoke&TestCategory!=LiveService
@@ -333,7 +333,7 @@ jobs:
   automation_test_nightly:
     needs: [prepare, backend, frontend]
     if: (github.event_name == 'schedule' && github.event.schedule == '0 6 * * *') || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: Playwright 1.59.1 has no Chromium for ubuntu 26.04
     timeout-minutes: 60                   # ~30-45 min target per RESEARCH; 60 ceiling
     strategy:
       fail-fast: false
@@ -378,7 +378,7 @@ jobs:
       - name: Test
         uses: ./.github/actions/test
         with:
-          os: ubuntu-latest
+          os: ubuntu-24.04
           artifact: tests-linux-x64
           pattern: Mangarr.*.Test.dll
           filter: TestCategory=AutomationTest&TestCategory!=LiveService
@@ -418,7 +418,7 @@ jobs:
   automation_test_liveservice:
     needs: [prepare, backend, frontend]
     if: (github.event_name == 'schedule' && github.event.schedule == '0 7 * * *') || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: Playwright 1.59.1 has no Chromium for ubuntu 26.04
     timeout-minutes: 30
     steps:
       - name: Check out
@@ -447,7 +447,7 @@ jobs:
       - name: Test
         uses: ./.github/actions/test
         with:
-          os: ubuntu-latest
+          os: ubuntu-24.04
           artifact: tests-linux-x64
           pattern: Mangarr.*.Test.dll
           filter: TestCategory=AutomationTest&TestCategory=LiveService
